@@ -7,7 +7,7 @@ import DailyTracker from './components/DailyTracker';
 import ReportsView from './components/ReportsView';
 import MenuModal from './components/MenuModal';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE = import.meta.env.VITE_API_URL || 'https://hostel-mess-manger.onrender.com/api';
 
 const STORAGE_LOGS_KEY = 'hostel_mess_logs_v1';
 const STORAGE_MONTHS_KEY = 'hostel_mess_months_v1';
