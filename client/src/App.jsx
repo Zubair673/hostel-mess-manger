@@ -1,18 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { CalendarDays, BarChart3, BookOpen, Cloud, CloudOff } from 'lucide-react';
+import { CalendarDays, BarChart3, BookOpen, Cloud, CloudOff, UserCheck } from 'lucide-react';
 import { WEEKLY_MENU } from './data/messMenu';
 import { getDayName } from './utils/reportHelpers';
 import DailyTracker from './components/DailyTracker';
 import ReportsView from './components/ReportsView';
 import MenuModal from './components/MenuModal';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'https://hostel-mess-manger.onrender.com/api';
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-const STORAGE_LOGS_KEY = 'hostel_mess_logs_v1';
-const STORAGE_MONTHS_KEY = 'hostel_mess_months_v1';
-const STORAGE_PROFILE_KEY = 'hostel_mess_profile_v1';
-const STORAGE_QUEUE_KEY = 'hostel_mess_pending_queue_v1';
+const STORAGE_USER_ID_KEY = 'hostel_mess_user_id_v1';
+const getScopedKey = (base, uid) => `${base}_${uid || 'guest'}`;
 
 const getTodayStr = () => {
   const now = new Date();
@@ -48,9 +46,9 @@ const createDefaultDayEntry = (dayName) => {
   };
 };
 
-const readQueue = () => {
+const readQueue = (uid) => {
   try {
-    const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
+    const raw = localStorage.getItem(getScopedKey('hostel_mess_pending_queue_v1', uid));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -58,93 +56,108 @@ const readQueue = () => {
   }
 };
 
-const writeQueue = (queue) => {
+const writeQueue = (uid, queue) => {
   try {
-    localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(queue));
+    localStorage.setItem(getScopedKey('hostel_mess_pending_queue_v1', uid), JSON.stringify(queue));
   } catch {
     // ignore storage quota errors
   }
 };
 
-const sendQueuedItem = async (item) => {
+const sendQueuedItem = async (item, uid) => {
+  const config = { headers: { 'x-user-id': uid } };
   if (item.type === 'putLog') {
-    await axios.put(`${API_BASE}/logs/${item.date}`, item.payload);
+    await axios.put(`${API_BASE}/logs/${item.date}`, item.payload, config);
   } else if (item.type === 'putMonth') {
-    await axios.put(`${API_BASE}/months/${item.monthKey}`, item.payload);
+    await axios.put(`${API_BASE}/months/${item.monthKey}`, item.payload, config);
   } else if (item.type === 'deleteMonth') {
-    await axios.delete(`${API_BASE}/months/${item.monthKey}`);
+    await axios.delete(`${API_BASE}/months/${item.monthKey}`, config);
   } else if (item.type === 'putProfile') {
-    await axios.put(`${API_BASE}/profile`, item.payload);
+    await axios.put(`${API_BASE}/profile`, item.payload, config);
   } else if (item.type === 'importData') {
-    await axios.post(`${API_BASE}/import`, item.payload);
+    await axios.post(`${API_BASE}/import`, item.payload, config);
   }
 };
 
 export default function App() {
+  const [userId, setUserId] = useState(() => localStorage.getItem(STORAGE_USER_ID_KEY) || '');
+  const [showIdModal, setShowIdModal] = useState(() => !localStorage.getItem(STORAGE_USER_ID_KEY));
+  const [idInput, setIdInput] = useState(() => localStorage.getItem(STORAGE_USER_ID_KEY) || '');
+  const [nameInput, setNameInput] = useState('');
+
   const [activeTab, setActiveTab] = useState('daily');
   const [selectedDate, setSelectedDate] = useState(getTodayStr);
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [syncStatus, setSyncStatus] = useState('syncing');
-  const [pendingCount, setPendingCount] = useState(() => readQueue().length);
+  const [pendingCount, setPendingCount] = useState(() =>
+    readQueue(localStorage.getItem(STORAGE_USER_ID_KEY) || '').length
+  );
 
-  const [logs, setLogs] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_LOGS_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const [monthConfigs, setMonthConfigs] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_MONTHS_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const [profile, setProfile] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_PROFILE_KEY);
-      return saved
-        ? JSON.parse(saved)
-        : { name: 'Zubair', hostel: 'Hostel 1–6', room: '' };
-    } catch {
-      return { name: 'Zubair', hostel: 'Hostel 1–6', room: '' };
-    }
-  });
+  const [logs, setLogs] = useState({});
+  const [monthConfigs, setMonthConfigs] = useState({});
+  const [profile, setProfile] = useState({ name: '', hostel: 'Hostel 1–6', room: '' });
 
   const saveTimerRef = useRef(null);
   const flushingRef = useRef(false);
 
-  const enqueueOp = useCallback((op) => {
-    const current = readQueue();
-    let filtered = current;
-
-    if (op.type === 'putLog') {
-      filtered = current.filter((x) => !(x.type === 'putLog' && x.date === op.date));
-    } else if (op.type === 'putMonth' || op.type === 'deleteMonth') {
-      filtered = current.filter(
-        (x) =>
-          !(
-            (x.type === 'putMonth' || x.type === 'deleteMonth') &&
-            x.monthKey === op.monthKey
-          )
-      );
-    } else if (op.type === 'putProfile') {
-      filtered = current.filter((x) => x.type !== 'putProfile');
+  // Load user-scoped localStorage whenever userId changes
+  useEffect(() => {
+    if (!userId) return;
+    try {
+      const savedLogs = localStorage.getItem(getScopedKey('hostel_mess_logs_v1', userId));
+      setLogs(savedLogs ? JSON.parse(savedLogs) : {});
+    } catch {
+      setLogs({});
     }
+    try {
+      const savedMonths = localStorage.getItem(getScopedKey('hostel_mess_months_v1', userId));
+      setMonthConfigs(savedMonths ? JSON.parse(savedMonths) : {});
+    } catch {
+      setMonthConfigs({});
+    }
+    try {
+      const savedProfile = localStorage.getItem(getScopedKey('hostel_mess_profile_v1', userId));
+      setProfile(
+        savedProfile
+          ? JSON.parse(savedProfile)
+          : { name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' }
+      );
+    } catch {
+      setProfile({ name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' });
+    }
+    setPendingCount(readQueue(userId).length);
+  }, [userId]);
 
-    const nextQueue = [...filtered, { ...op, id: `${Date.now()}-${Math.random()}` }];
-    writeQueue(nextQueue);
-    setPendingCount(nextQueue.length);
-  }, []);
+  const enqueueOp = useCallback(
+    (op) => {
+      if (!userId) return;
+      const current = readQueue(userId);
+      let filtered = current;
+
+      if (op.type === 'putLog') {
+        filtered = current.filter((x) => !(x.type === 'putLog' && x.date === op.date));
+      } else if (op.type === 'putMonth' || op.type === 'deleteMonth') {
+        filtered = current.filter(
+          (x) =>
+            !(
+              (x.type === 'putMonth' || x.type === 'deleteMonth') &&
+              x.monthKey === op.monthKey
+            )
+        );
+      } else if (op.type === 'putProfile') {
+        filtered = current.filter((x) => x.type !== 'putProfile');
+      }
+
+      const nextQueue = [...filtered, { ...op, id: `${Date.now()}-${Math.random()}` }];
+      writeQueue(userId, nextQueue);
+      setPendingCount(nextQueue.length);
+    },
+    [userId]
+  );
 
   const flushQueue = useCallback(async () => {
-    if (flushingRef.current) return;
-    const queue = readQueue();
+    if (!userId || flushingRef.current) return;
+    const queue = readQueue(userId);
     if (queue.length === 0) {
       setPendingCount(0);
       return;
@@ -157,25 +170,26 @@ export default function App() {
     for (let i = 0; i < queue.length; i += 1) {
       const item = queue[i];
       try {
-        await sendQueuedItem(item);
+        await sendQueuedItem(item, userId);
       } catch {
         remaining.push(...queue.slice(i));
         break;
       }
     }
 
-    writeQueue(remaining);
+    writeQueue(userId, remaining);
     setPendingCount(remaining.length);
     setSyncStatus(remaining.length === 0 ? 'synced' : 'offline');
     flushingRef.current = false;
-  }, []);
+  }, [userId]);
 
   const runSyncOrQueue = useCallback(
     async (sendFn, fallbackOp) => {
+      if (!userId) return;
       setSyncStatus('syncing');
       try {
         await sendFn();
-        if (readQueue().length === 0) {
+        if (readQueue(userId).length === 0) {
           setSyncStatus('synced');
         } else {
           await flushQueue();
@@ -185,20 +199,23 @@ export default function App() {
         setSyncStatus('offline');
       }
     },
-    [enqueueOp, flushQueue]
+    [userId, enqueueOp, flushQueue]
   );
 
   useEffect(() => {
+    if (!userId) return;
     let mounted = true;
+    setSyncStatus('syncing');
+
     axios
-      .get(`${API_BASE}/sync`)
+      .get(`${API_BASE}/sync`, { headers: { 'x-user-id': userId } })
       .then((res) => {
         if (!mounted) return;
         const { logs: remoteLogs, monthConfigs: remoteMonths, profile: remoteProfile } = res.data;
-        if (readQueue().length === 0) {
+        if (readQueue(userId).length === 0) {
           if (remoteLogs && Object.keys(remoteLogs).length > 0) setLogs(remoteLogs);
           if (remoteMonths && Object.keys(remoteMonths).length > 0) setMonthConfigs(remoteMonths);
-          if (remoteProfile) setProfile(remoteProfile);
+          if (remoteProfile && remoteProfile.name) setProfile(remoteProfile);
           setSyncStatus('synced');
         } else {
           flushQueue();
@@ -211,7 +228,7 @@ export default function App() {
     const handleOnline = () => flushQueue();
     window.addEventListener('online', handleOnline);
     const interval = setInterval(() => {
-      if (readQueue().length > 0) flushQueue();
+      if (readQueue(userId).length > 0) flushQueue();
     }, 8000);
 
     return () => {
@@ -219,20 +236,40 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       clearInterval(interval);
     };
-  }, [flushQueue]);
+  }, [userId, flushQueue]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_LOGS_KEY, JSON.stringify(logs));
-  }, [logs]);
+    if (!userId) return;
+    localStorage.setItem(getScopedKey('hostel_mess_logs_v1', userId), JSON.stringify(logs));
+  }, [logs, userId]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_MONTHS_KEY, JSON.stringify(monthConfigs));
-  }, [monthConfigs]);
+    if (!userId) return;
+    localStorage.setItem(getScopedKey('hostel_mess_months_v1', userId), JSON.stringify(monthConfigs));
+  }, [monthConfigs, userId]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
-  }, [profile]);
+    if (!userId) return;
+    localStorage.setItem(getScopedKey('hostel_mess_profile_v1', userId), JSON.stringify(profile));
+  }, [profile, userId]);
 
+  const handleSaveUserId = (e) => {
+    e.preventDefault();
+    const cleaned = idInput.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!cleaned) return;
+    localStorage.setItem(STORAGE_USER_ID_KEY, cleaned);
+    setUserId(cleaned);
+    setShowIdModal(false);
+    if (nameInput.trim()) {
+      const updatedProfile = { name: nameInput.trim(), hostel: 'Hostel 1–6', room: '' };
+      setProfile(updatedProfile);
+      axios
+        .put(`${API_BASE}/profile`, updatedProfile, { headers: { 'x-user-id': cleaned } })
+        .catch(() => {});
+    }
+  };
+
+  const authHeaders = { headers: { 'x-user-id': userId } };
   const dayName = getDayName(selectedDate);
   const currentEntry = logs[selectedDate] || createDefaultDayEntry(dayName);
 
@@ -245,15 +282,12 @@ export default function App() {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         runSyncOrQueue(
-          () => axios.put(`${API_BASE}/logs/${targetDate}`, next),
+          () => axios.put(`${API_BASE}/logs/${targetDate}`, next, authHeaders),
           { type: 'putLog', date: targetDate, payload: next }
         );
       }, 400);
 
-      return {
-        ...prev,
-        [targetDate]: next,
-      };
+      return { ...prev, [targetDate]: next };
     });
   };
 
@@ -269,14 +303,11 @@ export default function App() {
       };
 
       runSyncOrQueue(
-        () => axios.put(`${API_BASE}/months/${monthKey}`, updated),
+        () => axios.put(`${API_BASE}/months/${monthKey}`, updated, authHeaders),
         { type: 'putMonth', monthKey, payload: updated }
       );
 
-      return {
-        ...prev,
-        [monthKey]: updated,
-      };
+      return { ...prev, [monthKey]: updated };
     });
   };
 
@@ -288,7 +319,7 @@ export default function App() {
     });
 
     runSyncOrQueue(
-      () => axios.delete(`${API_BASE}/months/${monthKey}`),
+      () => axios.delete(`${API_BASE}/months/${monthKey}`, authHeaders),
       { type: 'deleteMonth', monthKey }
     );
   };
@@ -297,7 +328,7 @@ export default function App() {
     setProfile((prev) => {
       const updated = { ...prev, ...patch };
       runSyncOrQueue(
-        () => axios.put(`${API_BASE}/profile`, updated),
+        () => axios.put(`${API_BASE}/profile`, updated, authHeaders),
         { type: 'putProfile', payload: updated }
       );
       return updated;
@@ -315,7 +346,7 @@ export default function App() {
     }
 
     runSyncOrQueue(
-      () => axios.post(`${API_BASE}/import`, payload),
+      () => axios.post(`${API_BASE}/import`, payload, authHeaders),
       { type: 'importData', payload }
     );
 
@@ -325,31 +356,43 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 pb-20 print:bg-white print:pb-0">
       <header className="sticky top-0 z-20 bg-emerald-700 text-white shadow-md print:hidden">
-        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.jpeg"
               alt="Hostel Mess Logo"
               className="w-9 h-9 rounded-xl object-cover bg-emerald-600 shrink-0"
             />
-            <div>
-              <h1 className="text-base sm:text-lg font-bold leading-tight">
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold leading-tight truncate">
                 Hostel 1–6 Mess Manager
               </h1>
-              <div className="flex items-center gap-1.5 text-xs text-emerald-100">
-                <span>Daily Units & Monthly Bill PWA</span>
-                <span>•</span>
+              <div className="flex items-center gap-1.5 text-xs text-emerald-100 flex-wrap">
                 {syncStatus === 'offline' ? (
                   <span className="inline-flex items-center gap-1 text-amber-200 font-medium">
-                    <CloudOff className="w-3 h-3" />{' '}
-                    {pendingCount > 0 ? `Queued (${pendingCount}) • Local` : 'Local Only'}
+                    <CloudOff className="w-3 h-3" />
+                    {pendingCount > 0 ? `Queued (${pendingCount})` : 'Local'}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-emerald-200 font-medium">
-                    <Cloud className="w-3 h-3" />{' '}
-                    {syncStatus === 'syncing' ? 'Syncing...' : 'MongoDB Synced'}
+                    <Cloud className="w-3 h-3" />
+                    {syncStatus === 'syncing' ? 'Syncing...' : 'Synced'}
                   </span>
                 )}
+                <span>•</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdInput(userId);
+                    setNameInput(profile.name || '');
+                    setShowIdModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 bg-emerald-800/80 hover:bg-emerald-900 px-2 py-0.5 rounded text-[11px] font-semibold text-white cursor-pointer"
+                  title="Switch Student ID"
+                >
+                  <UserCheck className="w-3 h-3" />
+                  <span className="truncate max-w-[100px]">{userId || 'Set ID'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -357,7 +400,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowMenuModal(true)}
-            className="flex items-center gap-1.5 bg-emerald-800/80 hover:bg-emerald-800 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer"
+            className="flex items-center gap-1.5 bg-emerald-800/80 hover:bg-emerald-800 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0"
           >
             <BookOpen className="w-4 h-4" />
             <span>Menu</span>
@@ -423,6 +466,69 @@ export default function App() {
       </nav>
 
       {showMenuModal && <MenuModal onClose={() => setShowMenuModal(false)} />}
+
+      {showIdModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveUserId}
+            className="bg-white w-full max-w-sm rounded-2xl shadow-xl border border-slate-200 p-5 space-y-4"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-slate-800">Apni Mess ID Enter Karein</h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Apna Roll No ya Hostel-Room ID likhein taake aapke units alag save hon (e.g.{' '}
+                <span className="font-mono text-slate-700">1196-bsps</span> ya{' '}
+                <span className="font-mono text-slate-700">h3-r63</span>).
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Student ID / Roll No *
+              </label>
+              <input
+                type="text"
+                required
+                value={idInput}
+                onChange={(e) => setIdInput(e.target.value)}
+                placeholder="e.g. 1196-bsps"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Your Name (Optional)
+              </label>
+              <input
+                type="text"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="e.g. Zubair"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              {userId && (
+                <button
+                  type="button"
+                  onClick={() => setShowIdModal(false)}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer"
+              >
+                Continue
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
