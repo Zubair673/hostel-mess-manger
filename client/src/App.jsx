@@ -100,7 +100,6 @@ export default function App() {
   const saveTimerRef = useRef(null);
   const flushingRef = useRef(false);
 
-  // Load user-scoped localStorage whenever userId changes
   useEffect(() => {
     if (!userId) return;
     try {
@@ -120,10 +119,10 @@ export default function App() {
       setProfile(
         savedProfile
           ? JSON.parse(savedProfile)
-          : { name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' }
+          : { userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' }
       );
     } catch {
-      setProfile({ name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' });
+      setProfile({ userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' });
     }
     setPendingCount(readQueue(userId).length);
   }, [userId]);
@@ -215,7 +214,9 @@ export default function App() {
         if (readQueue(userId).length === 0) {
           if (remoteLogs && Object.keys(remoteLogs).length > 0) setLogs(remoteLogs);
           if (remoteMonths && Object.keys(remoteMonths).length > 0) setMonthConfigs(remoteMonths);
-          if (remoteProfile && remoteProfile.name) setProfile(remoteProfile);
+          if (remoteProfile && remoteProfile.name) {
+            setProfile({ ...remoteProfile, userId: userId.toUpperCase() });
+          }
           setSyncStatus('synced');
         } else {
           flushQueue();
@@ -257,16 +258,28 @@ export default function App() {
     e.preventDefault();
     const cleaned = idInput.trim().toLowerCase().replace(/\s+/g, '-');
     if (!cleaned) return;
+
     localStorage.setItem(STORAGE_USER_ID_KEY, cleaned);
     setUserId(cleaned);
     setShowIdModal(false);
-    if (nameInput.trim()) {
-      const updatedProfile = { name: nameInput.trim(), hostel: 'Hostel 1–6', room: '' };
-      setProfile(updatedProfile);
-      axios
-        .put(`${API_BASE}/profile`, updatedProfile, { headers: { 'x-user-id': cleaned } })
-        .catch(() => {});
-    }
+
+    const resolvedName = nameInput.trim() || profile.name || cleaned.toUpperCase();
+    const updatedProfile = {
+      ...profile,
+      userId: cleaned.toUpperCase(),
+      name: resolvedName,
+      hostel: profile.hostel || 'Hostel 1–6',
+      room: profile.room || cleaned.toUpperCase(),
+    };
+
+    setProfile(updatedProfile);
+    localStorage.setItem(
+      getScopedKey('hostel_mess_profile_v1', cleaned),
+      JSON.stringify(updatedProfile)
+    );
+    axios
+      .put(`${API_BASE}/profile`, updatedProfile, { headers: { 'x-user-id': cleaned } })
+      .catch(() => {});
   };
 
   const authHeaders = { headers: { 'x-user-id': userId } };
@@ -353,6 +366,14 @@ export default function App() {
     return true;
   };
 
+  const activeProfile = {
+    ...profile,
+    userId: (userId || '').toUpperCase(),
+    name: profile.name || (userId || '').toUpperCase(),
+    hostel: profile.hostel || 'Hostel 1–6',
+    room: profile.room || (userId || '').toUpperCase(),
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 pb-20 print:bg-white print:pb-0">
       <header className="sticky top-0 z-20 bg-emerald-700 text-white shadow-md print:hidden">
@@ -422,7 +443,8 @@ export default function App() {
           <ReportsView
             logs={logs}
             monthConfigs={monthConfigs}
-            profile={profile}
+            userId={userId}
+            profile={activeProfile}
             onUpdateProfile={updateProfile}
             onUpdateMonthConfig={updateMonthConfig}
             onDeleteMonthConfig={deleteMonthConfig}
@@ -498,7 +520,7 @@ export default function App() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Your Name (Optional)
+                Your Name
               </label>
               <input
                 type="text"
