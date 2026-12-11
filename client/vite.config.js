@@ -50,7 +50,7 @@ export default defineConfig({
         screenshots: [
           {
             src: '/screenshot-wide.png',
-            sizes: '133x641',
+            sizes: '1333x641',
             type: 'image/png',
             form_factor: 'wide',
             label: 'Hostel Mess Manager Desktop View',
