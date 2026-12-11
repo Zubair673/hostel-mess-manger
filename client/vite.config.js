@@ -16,6 +16,7 @@ export default defineConfig({
         'pwa-512x512.png',
       ],
       manifest: {
+        id: '/',
         name: 'Hostel 1–6 Mess Manager',
         short_name: 'Mess Manager',
         description: 'Daily meal units tracker and monthly mess bill calculator PWA',
@@ -35,7 +36,13 @@ export default defineConfig({
             src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
       },
