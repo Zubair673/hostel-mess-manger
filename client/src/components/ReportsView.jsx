@@ -23,13 +23,17 @@ const getCurrentMonthKey = () => {
 
 const buildBillText = ({ profile, report }) => {
   const studentId = profile?.userId || '';
+  const headerTitle = profile?.hostel
+    ? `${profile.hostel} — MESS BILL RECEIPT`
+    : 'MESS BILL RECEIPT';
   const lines = [
     '========================================',
-    `${profile?.hostel || 'Hostel 1-6'} — MESS BILL RECEIPT`,
+    headerTitle,
     '========================================',
     `Month         : ${report.monthKey}`,
     profile?.name ? `Student Name  : ${profile.name}` : null,
     studentId ? `Student ID    : ${studentId}` : null,
+    profile?.hostel ? `Hostel        : ${profile.hostel}` : null,
     profile?.room ? `Room / Seat   : ${profile.room}` : null,
     `Units Basis   : ${report.isManualUnits ? 'Manual / Lump Sum' : 'Daily Logs'}`,
     `Total Units   : ${report.totalUnits} Units`,
@@ -57,9 +61,16 @@ export default function ReportsView({
   const currentMonth = getCurrentMonthKey();
 
   const resolvedId = (profile?.userId || userId || '').toUpperCase();
-  const resolvedName = profile?.name || resolvedId || 'Student';
-  const resolvedHostel = profile?.hostel || 'Hostel 1–6';
+  const resolvedName = profile?.name || '';
+  const resolvedHostel = profile?.hostel || '';
   const resolvedRoom = profile?.room || '';
+
+  const billHeaderItems = [
+    resolvedHostel,
+    resolvedName,
+    resolvedId ? `ID: ${resolvedId}` : '',
+    resolvedRoom,
+  ].filter(Boolean);
 
   const availableMonths = useMemo(() => {
     const set = new Set([
@@ -138,7 +149,13 @@ export default function ReportsView({
 
   const handleCopyBill = async () => {
     const billText = buildBillText({
-      profile: { ...profile, userId: resolvedId, name: resolvedName, hostel: resolvedHostel, room: resolvedRoom },
+      profile: {
+        ...profile,
+        userId: resolvedId,
+        name: resolvedName,
+        hostel: resolvedHostel,
+        room: resolvedRoom,
+      },
       report,
     });
     try {
@@ -152,7 +169,13 @@ export default function ReportsView({
 
   const handleDownloadBillTxt = () => {
     const billText = buildBillText({
-      profile: { ...profile, userId: resolvedId, name: resolvedName, hostel: resolvedHostel, room: resolvedRoom },
+      profile: {
+        ...profile,
+        userId: resolvedId,
+        name: resolvedName,
+        hostel: resolvedHostel,
+        room: resolvedRoom,
+      },
       report,
     });
     const blob = new Blob([billText], { type: 'text/plain;charset=utf-8' });
@@ -218,23 +241,12 @@ export default function ReportsView({
     <div className="space-y-4">
       {/* Hostel / Room Profile Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3 print:hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <User className="w-4 h-4 text-emerald-700" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              Student & Room Label
-            </h3>
-            {resolvedId && (
-              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[11px] font-semibold">
-                ID: {resolvedId}
-              </span>
-            )}
-          </div>
-          <span className="text-xs font-semibold text-slate-700">
-            {resolvedName}
-          </span>
+        <div className="flex items-center gap-2">
+          <User className="w-4 h-4 text-emerald-700" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Student & Room Label
+          </h3>
         </div>
-
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <input
             type="text"
@@ -245,7 +257,7 @@ export default function ReportsView({
           />
           <input
             type="text"
-            placeholder="Hostel (e.g. Hostel 1–6)"
+            placeholder="Hostel Name / No"
             value={profile?.hostel || ''}
             onChange={(e) => onUpdateProfile?.({ hostel: e.target.value })}
             className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold"
@@ -408,15 +420,10 @@ export default function ReportsView({
           </div>
         </div>
 
-        {/* Bill Summary Slip */}
+        {/* Bill Summary Slip (ID shown once here) */}
         <div className="bg-emerald-700 text-white rounded-2xl p-4 space-y-2 print:bg-white print:text-slate-900 print:border print:border-slate-300">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100 print:text-slate-600">
-            <span>
-              {resolvedHostel}
-              {resolvedName ? ` • ${resolvedName}` : ''}
-              {resolvedId ? ` • ID: ${resolvedId}` : ''}
-              {resolvedRoom ? ` • ${resolvedRoom}` : ''}
-            </span>
+            <span>{billHeaderItems.join(' • ')}</span>
             <span>
               {activeMonth} • {report.isPaid ? 'PAID' : 'UNPAID'}
             </span>

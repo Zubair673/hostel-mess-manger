@@ -95,7 +95,7 @@ export default function App() {
 
   const [logs, setLogs] = useState({});
   const [monthConfigs, setMonthConfigs] = useState({});
-  const [profile, setProfile] = useState({ name: '', hostel: 'Hostel 1–6', room: '' });
+  const [profile, setProfile] = useState({ name: '', hostel: '', room: '' });
 
   const saveTimerRef = useRef(null);
   const flushingRef = useRef(false);
@@ -119,10 +119,10 @@ export default function App() {
       setProfile(
         savedProfile
           ? JSON.parse(savedProfile)
-          : { userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' }
+          : { userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: '', room: '' }
       );
     } catch {
-      setProfile({ userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: 'Hostel 1–6', room: '' });
+      setProfile({ userId: userId.toUpperCase(), name: nameInput || userId.toUpperCase(), hostel: '', room: '' });
     }
     setPendingCount(readQueue(userId).length);
   }, [userId]);
@@ -268,8 +268,8 @@ export default function App() {
       ...profile,
       userId: cleaned.toUpperCase(),
       name: resolvedName,
-      hostel: profile.hostel || 'Hostel 1–6',
-      room: profile.room || cleaned.toUpperCase(),
+      hostel: profile.hostel || '',
+      room: profile.room || '',
     };
 
     setProfile(updatedProfile);
@@ -370,8 +370,8 @@ export default function App() {
     ...profile,
     userId: (userId || '').toUpperCase(),
     name: profile.name || (userId || '').toUpperCase(),
-    hostel: profile.hostel || 'Hostel 1–6',
-    room: profile.room || (userId || '').toUpperCase(),
+    hostel: profile.hostel || '',
+    room: profile.room || '',
   };
 
   return (
