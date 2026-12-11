@@ -14,6 +14,8 @@ export default defineConfig({
         'logo.jpeg',
         'pwa-192x192.png',
         'pwa-512x512.png',
+        'screenshot-wide.png',
+        'screenshot-mobile.png',
       ],
       manifest: {
         id: '/',
@@ -43,6 +45,22 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
+          },
+        ],
+        screenshots: [
+          {
+            src: '/screenshot-wide.png',
+            sizes: '133x641',
+            type: 'image/png',
+            form_factor: 'wide',
+            label: 'Hostel Mess Manager Desktop View',
+          },
+          {
+            src: '/screenshot-mobile.png',
+            sizes: '423x571',
+            type: 'image/png',
+            form_factor: 'narrow',
+            label: 'Hostel Mess Manager Mobile View',
           },
         ],
       },
