@@ -1,0 +1,4 @@
+/* Optional app-level overrides; keep empty or scoped to #root */
+#root {
+  min-height: 100vh;
+}
