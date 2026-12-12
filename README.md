@@ -1,3 +1,4 @@
+cat << 'EOF' > README.md
 # Hostel 1–6 Mess Manager (PWA)
 
 A Progressive Web App (PWA) for tracking daily hostel mess attendance (hazri), meal units, monthly mess billing, and weekly menu exports with offline-first local caching and MongoDB cloud sync.
@@ -20,22 +21,18 @@ A Progressive Web App (PWA) for tracking daily hostel mess attendance (hazri), m
 Create `client/.env` (and configure the same variable in Vercel project settings):
 
 ```env
-VITE_API_URL=https://hostel-mess-manger.onrender.com
-'''
+VITE_API_URL=[https://hostel-mess-manger.onrender.com](https://hostel-mess-manger.onrender.com)
+```
 
 # Author
 
 ## Muhammad Zubair Rauf
 
-Software Engineering Student
-
+Software Engineering Student  
 Frontend & MERN Stack Developer
 
-GitHub:
-https://github.com/Zubair673
-
-LinkedIn:
-https://www.linkedin.com/in/muhammad-zubair-rauf-607a063ab
+- **GitHub:** https://github.com/Zubair673
+- **LinkedIn:** https://www.linkedin.com/in/muhammad-zubair-rauf-607a063ab
 
 ---
 
@@ -44,3 +41,4 @@ https://www.linkedin.com/in/muhammad-zubair-rauf-607a063ab
 If you like this project, don't forget to give it a ⭐ on GitHub.
 
 It motivates me to build more awesome projects.
+EOF
