@@ -20,4 +20,4 @@ A Progressive Web App (PWA) for tracking daily hostel mess attendance (hazri), m
 Create `client/.env` (and configure the same variable in Vercel project settings):
 
 ```env
-VITE_API_URL=[https://your-backend-api-url.com/api](https://your-backend-api-url.com/api)
+VITE_API_URL=https://hostel-mess-manger.onrender.com
