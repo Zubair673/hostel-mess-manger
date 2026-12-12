@@ -1,4 +1,3 @@
-cat << 'EOF' > README.md
 # Hostel 1–6 Mess Manager (PWA)
 
 A Progressive Web App (PWA) for tracking daily hostel mess attendance (hazri), meal units, monthly mess billing, and weekly menu exports with offline-first local caching and MongoDB cloud sync.
