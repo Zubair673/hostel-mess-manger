@@ -21,6 +21,7 @@ Create `client/.env` (and configure the same variable in Vercel project settings
 
 ```env
 VITE_API_URL=https://hostel-mess-manger.onrender.com
+'''
 
 # Author
 
