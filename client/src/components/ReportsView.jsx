@@ -5,8 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Calendar,
-  Download,
-  Upload,
   ExternalLink,
   User,
   Plus,
@@ -55,7 +53,6 @@ export default function ReportsView({
   onUpdateProfile,
   onUpdateMonthConfig,
   onDeleteMonthConfig,
-  onImportData,
   onSelectDate,
 }) {
   const currentMonth = getCurrentMonthKey();
@@ -189,48 +186,6 @@ export default function ReportsView({
 
   const handlePrintBill = () => {
     window.print();
-  };
-
-  const handleExportJson = () => {
-    const backupData = {
-      app: 'hostel-mess-pwa',
-      exportedAt: new Date().toISOString(),
-      userId: resolvedId,
-      profile: {
-        userId: resolvedId,
-        name: resolvedName,
-        hostel: resolvedHostel,
-        room: resolvedRoom,
-      },
-      logs,
-      monthConfigs,
-    };
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mess-backup-${resolvedId || 'student'}-${activeMonth}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImportFile = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        const ok = onImportData?.(parsed);
-        alert(ok ? 'Backup successfully restored!' : 'Invalid backup file.');
-      } catch {
-        alert('Could not read JSON backup file.');
-      }
-      e.target.value = '';
-    };
-    reader.readAsText(file);
   };
 
   const formulaText = `${report.totalUnits}u × Rs. ${report.rate || 0}${
@@ -493,34 +448,6 @@ export default function ReportsView({
               <Printer className="w-4 h-4 text-slate-700" />
               <span>Print / Save PDF</span>
             </button>
-          </div>
-        </div>
-
-        {/* Separate Raw JSON Backup / Restore */}
-        <div className="pt-2 border-t border-slate-100 space-y-2 print:hidden">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Data Backup & Restore (Raw JSON)
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 transition cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Backup JSON</span>
-            </button>
-
-            <label className="flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600 transition cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>Restore JSON</span>
-              <input
-                type="file"
-                accept="application/json,.json"
-                onChange={handleImportFile}
-                className="hidden"
-              />
-            </label>
           </div>
         </div>
       </div>
