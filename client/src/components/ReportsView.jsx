@@ -7,12 +7,13 @@ const getCurrentMonthKey = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const buildBillText = ({ profile, report }) =>
+const buildBillText = ({ profile, report, billLabel }) =>
   [
     '========================================',
     profile?.hostel ? `${profile.hostel} — MESS BILL RECEIPT` : 'MESS BILL RECEIPT',
     '========================================',
     `Month         : ${report.monthKey}`,
+    billLabel ? `Bill Type     : ${billLabel}` : null,
     profile?.name ? `Student Name  : ${profile.name}` : null,
     profile?.userId ? `Student ID    : ${profile.userId}` : null,
     profile?.hostel ? `Hostel        : ${profile.hostel}` : null,
@@ -31,8 +32,19 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
   const currentMonth = getCurrentMonthKey();
   const resolvedId = (profile?.userId || userId || '').toUpperCase();
   const resolvedName = profile?.name || '';
+  const member2Name = profile?.member2Name || '';
   const resolvedHostel = profile?.hostel || '';
   const resolvedRoom = profile?.room || '';
+
+  const hasMember2 = useMemo(
+    () => Boolean(member2Name.trim() || Object.values(logs || {}).some((entry) => entry?.member2)),
+    [member2Name, logs]
+  );
+
+  // Default: 'combined' | 'm1' | 'm2'
+  const [billMode, setBillMode] = useState('combined');
+  const activeMode = hasMember2 ? billMode : 'combined';
+
   const billHeader = [resolvedHostel, resolvedName, resolvedId ? `ID: ${resolvedId}` : '', resolvedRoom].filter(Boolean).join(' • ');
 
   const availableMonths = useMemo(() => {
@@ -47,10 +59,14 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
 
   const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : currentMonth;
   const config = monthConfigs?.[activeMonth] || { rate: '', fixedCharges: '', manualUnits: '', isPaid: false };
-  const report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config), [activeMonth, logs, config]);
+
+  const report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, activeMode), [activeMonth, logs, config, activeMode]);
+  const m1Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm1'), [activeMonth, logs, config]);
+  const m2Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm2'), [activeMonth, logs, config]);
+
   const otherMonths = useMemo(
-    () => availableMonths.filter((m) => m !== activeMonth).map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {})),
-    [availableMonths, activeMonth, logs, monthConfigs]
+    () => availableMonths.filter((m) => m !== activeMonth).map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode)),
+    [availableMonths, activeMonth, logs, monthConfigs, activeMode]
   );
 
   const handleAddMonth = (e) => {
@@ -77,11 +93,20 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
     }
   };
 
+  const billLabel =
+    activeMode === 'm1'
+      ? `${resolvedName || 'Member 1'} Bill`
+      : activeMode === 'm2'
+      ? `${member2Name || 'Member 2'} Bill`
+      : hasMember2
+      ? 'Combined Bill'
+      : '';
+
   const receiptProfile = { ...profile, userId: resolvedId, name: resolvedName, hostel: resolvedHostel, room: resolvedRoom };
 
   const handleCopyBill = async () => {
     try {
-      await navigator.clipboard.writeText(buildBillText({ profile: receiptProfile, report }));
+      await navigator.clipboard.writeText(buildBillText({ profile: receiptProfile, report, billLabel }));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -90,11 +115,11 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
   };
 
   const handleDownloadBillTxt = () => {
-    const blob = new Blob([buildBillText({ profile: receiptProfile, report })], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([buildBillText({ profile: receiptProfile, report, billLabel })], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mess-bill-${resolvedId || 'student'}-${report.monthKey}.txt`;
+    a.download = `mess-bill-${resolvedId || 'student'}-${activeMode}-${report.monthKey}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -109,8 +134,11 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           <User className="w-4 h-4 text-emerald-700" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">Student & Room Label</h3>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <input type="text" placeholder="Student Name" value={profile?.name || ''} onChange={(e) => onUpdateProfile?.({ name: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+        <div className={`grid grid-cols-1 ${hasMember2 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
+          <input type="text" placeholder="Member 1 Name" value={profile?.name || ''} onChange={(e) => onUpdateProfile?.({ name: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+          {hasMember2 && (
+            <input type="text" placeholder="Member 2 Name" value={profile?.member2Name || ''} onChange={(e) => onUpdateProfile?.({ member2Name: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+          )}
           <input type="text" placeholder="Hostel Name / No" value={profile?.hostel || ''} onChange={(e) => onUpdateProfile?.({ hostel: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
           <input type="text" placeholder="Room / Seat (e.g. Room 63-A)" value={profile?.room || ''} onChange={(e) => onUpdateProfile?.({ room: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
         </div>
@@ -150,6 +178,33 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </button>
         </div>
 
+        {/* Combined / Member 1 Bill / Member 2 Bill Switcher */}
+        {hasMember2 && (
+          <div className="grid grid-cols-3 gap-2 print:hidden">
+            {[
+              { id: 'combined', title: 'Combined Bill', sub: `Rs. ${(m1Report.totalBill + m2Report.totalBill).toLocaleString()}` },
+              { id: 'm1', title: `${resolvedName || 'Member 1'} Bill`, sub: `${m1Report.totalUnits}u • Rs. ${m1Report.totalBill.toLocaleString()}` },
+              { id: 'm2', title: `${member2Name || 'Member 2'} Bill`, sub: `${m2Report.totalUnits}u • Rs. ${m2Report.totalBill.toLocaleString()}` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => { setBillMode(item.id); setSelectedDayEntry(null); }}
+                className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                  activeMode === item.id
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span className="block text-xs font-bold truncate">{item.title}</span>
+                <span className={`block text-[11px] font-semibold mt-0.5 ${activeMode === item.id ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                  {item.sub}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 print:hidden">
           <div>
             <div className="flex items-center justify-between mb-1">
@@ -160,7 +215,7 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
                 </button>
               )}
             </div>
-            <input type="number" min="0" placeholder={`Auto (${report.dailyTotalUnits}u)`} value={config.manualUnits ?? ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { manualUnits: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold" />
+            <input type="number" min="0" disabled={activeMode !== 'combined'} placeholder={`Auto (${report.dailyTotalUnits}u)`} value={activeMode === 'combined' ? (config.manualUnits ?? '') : ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { manualUnits: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold disabled:bg-slate-50 disabled:text-slate-400" />
           </div>
 
           <div>
@@ -169,15 +224,15 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Extra / Fixed Charges (Rs. - Optional)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Extra / Fixed Charges (Rs.)</label>
             <input type="number" min="0" placeholder="0" value={config.fixedCharges ?? ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { fixedCharges: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold" />
           </div>
         </div>
 
-        {/* Bill Summary Slip */}
+        {/* Bill Summary Slip (Active Bill — Combined / Member 1 / Member 2) */}
         <div className="bg-emerald-700 text-white rounded-2xl p-4 space-y-2 print:bg-white print:text-slate-900 print:border print:border-slate-300">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100 print:text-slate-600">
-            <span>{billHeader}</span>
+            <span>{billHeader}{billLabel ? ` • ${billLabel}` : ''}</span>
             <span>{activeMonth} • {report.isPaid ? 'PAID' : 'UNPAID'}</span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
@@ -195,7 +250,7 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </p>
         </div>
 
-        {/* Export Actions */}
+        {/* Export / Print Actions for Active Bill */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
           <button type="button" onClick={handleCopyBill} className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer">
             {copied ? <><Check className="w-4 h-4 text-emerald-600" /><span className="text-emerald-700">Bill Copied!</span></> : <><Copy className="w-4 h-4" /><span>Copy Bill</span></>}

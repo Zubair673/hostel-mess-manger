@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
-import { calcDayTotal, calcMealUnits, getDayName } from '../utils/reportHelpers';
+import { calcDayTotal, calcMealUnits, calcSingleMemberDay, getDayName } from '../utils/reportHelpers';
 
 const MEALS = [
   { key: 'breakfast', label: 'Breakfast (ناشتہ)' },
@@ -15,7 +15,6 @@ const shiftDate = (dateStr, delta) => {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 };
 
-// Poore hafte ke menu + extra items se master dish catalog banao
 const buildAllDishes = () => {
   const map = new Map();
   const add = (name, units, tag = '') => {
@@ -24,34 +23,26 @@ const buildAllDishes = () => {
     const key = clean.toLowerCase();
     if (!map.has(key)) map.set(key, { name: clean, units, tag });
   };
-
   Object.entries(WEEKLY_MENU).forEach(([day, menu]) => {
     ['breakfast', 'lunch', 'dinner'].forEach((mealKey) => {
       const m = menu[mealKey];
       if (!m || m.isOff) return;
-      if (m.variants) {
-        m.variants.forEach((v) => add(v.label, v.units, day.slice(0, 3)));
-      } else if (m.defaultUnits > 0) {
-        add(m.name, m.defaultUnits, day.slice(0, 3));
-      }
+      if (m.variants) m.variants.forEach((v) => add(v.label, v.units, day.slice(0, 3)));
+      else if (m.defaultUnits > 0) add(m.name, m.defaultUnits, day.slice(0, 3));
     });
   });
-
   EXTRA_ITEMS.forEach((item) => add(item.name, item.units, 'Extra'));
   return Array.from(map.values());
 };
 
 const ALL_DISHES = buildAllDishes();
 
-// Longest-match-first smart unit detector
 const detectUnits = (rawText, dynamicItems) => {
   const q = String(rawText || '').toLowerCase().trim();
   if (!q) return null;
-
   const pool = [...dynamicItems, ...ALL_DISHES].sort((a, b) => b.name.length - a.name.length);
   const exact = pool.find((item) => item.name.toLowerCase() === q);
   if (exact) return exact.units;
-
   const partial = pool.find((item) => {
     const target = item.name.toLowerCase();
     return target.includes(q) || q.includes(target);
@@ -59,15 +50,42 @@ const detectUnits = (rawText, dynamicItems) => {
   return partial ? partial.units : null;
 };
 
-export default function DailyTracker({ selectedDate, onDateChange, dayName, entry, logs = {}, onChangeEntry }) {
+const emptyMemberSlice = (menu) => ({
+  breakfast: { enabled: false, units: menu.breakfast.isOff ? 0 : menu.breakfast.defaultUnits, hazri: 1, variant: '' },
+  lunch: { enabled: false, units: menu.lunch.variants ? menu.lunch.variants[0].units : menu.lunch.defaultUnits, hazri: 1, variant: '' },
+  dinner: { enabled: false, units: menu.dinner.variants ? menu.dinner.variants[0].units : menu.dinner.defaultUnits, hazri: 1, variant: '' },
+  extras: {},
+  note: '',
+});
+
+export default function DailyTracker({
+  selectedDate,
+  onDateChange,
+  dayName,
+  entry,
+  logs = {},
+  profile,
+  onUpdateProfile,
+  onChangeEntry,
+}) {
   const [focusedMeal, setFocusedMeal] = useState(null);
+  const [selectedMember, setSelectedMember] = useState('m1'); // 'm1' | 'm2'
 
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
   const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
   const yesterdayEntry = logs[yesterdayStr];
 
-  const totalUnits = calcDayTotal(entry);
+  const hasMember2 = Boolean(profile?.member2Name?.trim() || entry?.member2);
+  const m1Name = profile?.name?.trim() || 'Member 1';
+  const m2Name = profile?.member2Name?.trim() || 'Member 2';
+
+  const currentKey = hasMember2 && selectedMember === 'm2' ? 'm2' : 'm1';
+  const activeSlice = currentKey === 'm2' ? entry?.member2 || emptyMemberSlice(menuForDay) : entry;
+
+  const m1Units = calcSingleMemberDay(entry);
+  const m2Units = calcSingleMemberDay(entry?.member2);
+  const totalUnits = m1Units + m2Units;
   const yesterdayUnits = calcDayTotal(yesterdayEntry);
 
   const monthAvgUnits = useMemo(() => {
@@ -77,26 +95,35 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
     return (active.reduce((sum, d) => sum + calcDayTotal(logs[d]), 0) / active.length).toFixed(1);
   }, [logs, selectedDate]);
 
-  // Aaj aur kal ke meals se dynamic leftover suggestions
   const dynamicLeftovers = useMemo(() => {
     const prevD = Number(yesterdayEntry?.dinner?.units || 0) || Number(yesterdayMenu?.dinner?.defaultUnits || 80);
     const prevL = Number(yesterdayEntry?.lunch?.units || 0) || Number(yesterdayMenu?.lunch?.defaultUnits || 120);
-    const curL = Number(entry?.lunch?.units || 0) || Number(menuForDay?.lunch?.defaultUnits || 120);
-    const curB = Number(entry?.breakfast?.units || 0) || Number(menuForDay?.breakfast?.defaultUnits || 60);
-
+    const curL = Number(activeSlice?.lunch?.units || 0) || Number(menuForDay?.lunch?.defaultUnits || 120);
+    const curB = Number(activeSlice?.breakfast?.units || 0) || Number(menuForDay?.breakfast?.defaultUnits || 60);
     return [
-      { name: `Dopehr Ka Bacha (${entry?.lunch?.variant || menuForDay?.lunch?.name || 'Lunch'})`, units: curL, tag: 'Leftover' },
+      { name: `Dopehr Ka Bacha (${activeSlice?.lunch?.variant || menuForDay?.lunch?.name || 'Lunch'})`, units: curL, tag: 'Leftover' },
       { name: `Kal Raat Ka Bacha (${yesterdayEntry?.dinner?.variant || yesterdayMenu?.dinner?.name || 'Dinner'})`, units: prevD, tag: 'Leftover' },
       { name: `Kal Dopehr Ka Bacha (${yesterdayEntry?.lunch?.variant || yesterdayMenu?.lunch?.name || 'Lunch'})`, units: prevL, tag: 'Leftover' },
-      ...(curB > 0 ? [{ name: `Subah Ka Bacha (${entry?.breakfast?.variant || menuForDay?.breakfast?.name || 'Breakfast'})`, units: curB, tag: 'Leftover' }] : []),
+      ...(curB > 0 ? [{ name: `Subah Ka Bacha (${activeSlice?.breakfast?.variant || menuForDay?.breakfast?.name || 'Breakfast'})`, units: curB, tag: 'Leftover' }] : []),
     ];
-  }, [entry, yesterdayEntry, menuForDay, yesterdayMenu]);
+  }, [activeSlice, yesterdayEntry, menuForDay, yesterdayMenu]);
+
+  const updateActiveSlice = (updater) => {
+    onChangeEntry((prev) => {
+      if (currentKey === 'm2') {
+        const baseM2 = prev.member2 || emptyMemberSlice(menuForDay);
+        const nextM2 = typeof updater === 'function' ? updater(baseM2) : { ...baseM2, ...updater };
+        return { ...prev, member2: nextM2 };
+      }
+      return typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+    });
+  };
 
   const updateMeal = (key, updater) => {
-    onChangeEntry((prev) => {
-      const cur = prev[key] || {};
+    updateActiveSlice((slice) => {
+      const cur = slice[key] || {};
       const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
-      return { ...prev, [key]: next };
+      return { ...slice, [key]: next };
     });
   };
 
@@ -111,42 +138,106 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
   };
 
   const adjustExtra = (unitVal, delta) => {
-    onChangeEntry((prev) => {
-      const nextQty = Math.max(0, (prev.extras?.[unitVal] || 0) + delta);
-      const extras = { ...(prev.extras || {}) };
+    updateActiveSlice((slice) => {
+      const nextQty = Math.max(0, (slice.extras?.[unitVal] || 0) + delta);
+      const extras = { ...(slice.extras || {}) };
       if (nextQty === 0) delete extras[unitVal];
       else extras[unitVal] = nextQty;
-      return { ...prev, extras };
+      return { ...slice, extras };
     });
+  };
+
+  const handleAddMember = () => {
+    if (!profile?.member2Name?.trim()) {
+      onUpdateProfile?.({ member2Name: 'Member 2' });
+    }
+    setSelectedMember('m2');
   };
 
   return (
     <div className="space-y-4">
-      {/* Date & Totals Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onDateChange(shiftDate(selectedDate, -1))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 cursor-pointer" aria-label="Previous day">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <input type="date" value={selectedDate} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg px-2.5 py-1" />
-            <p className="text-xs text-slate-500 mt-0.5">{dayName} • <span className="font-medium">{menuForDay.ur}</span></p>
+      {/* Date, Member Switcher & Totals Banner */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => onDateChange(shiftDate(selectedDate, -1))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 cursor-pointer" aria-label="Previous day">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <input type="date" value={selectedDate} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg px-2.5 py-1" />
+              <p className="text-xs text-slate-500 mt-0.5">{dayName} • <span className="font-medium">{menuForDay.ur}</span></p>
+            </div>
+            <button type="button" onClick={() => onDateChange(shiftDate(selectedDate, 1))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 cursor-pointer" aria-label="Next day">
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
-          <button type="button" onClick={() => onDateChange(shiftDate(selectedDate, 1))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 cursor-pointer" aria-label="Next day">
-            <ChevronRight className="w-4 h-4" />
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-right">
+              <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Yesterday ({yesterdayStr.slice(5)})</p>
+              <p className="text-sm font-bold text-slate-700">{yesterdayUnits} u</p>
+              <p className="text-[11px] font-semibold text-emerald-700">Combined: {totalUnits + yesterdayUnits} u • Avg: {monthAvgUnits}u/d</p>
+            </div>
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2 text-right">
+              <p className="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">Day Total</p>
+              <p className="text-xl font-bold text-emerald-800">{totalUnits} Units</p>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-right">
-            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Yesterday ({yesterdayStr.slice(5)})</p>
-            <p className="text-sm font-bold text-slate-700">{yesterdayUnits} u</p>
-            <p className="text-[11px] font-semibold text-emerald-700">Combined: {totalUnits + yesterdayUnits} u • Avg: {monthAvgUnits}u/d</p>
-          </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2 text-right">
-            <p className="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">Day Total</p>
-            <p className="text-xl font-bold text-emerald-800">{totalUnits} Units</p>
-          </div>
+        {/* Add Member / Switch Between Member 1 & Member 2 */}
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          {!hasMember2 ? (
+            <>
+              <span className="text-xs text-slate-500">Default: 1 Member</span>
+              <button
+                type="button"
+                onClick={handleAddMember}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add Member</span>
+              </button>
+            </>
+          ) : (
+            <div className="w-full space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMember('m1')}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    currentKey === 'm1'
+                      ? 'bg-emerald-700 text-white border-emerald-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="truncate">{m1Name}</span>
+                  <span className={currentKey === 'm1' ? 'text-emerald-100' : 'text-emerald-700'}>{m1Units}u</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMember('m2')}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    currentKey === 'm2'
+                      ? 'bg-emerald-700 text-white border-emerald-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="truncate">{m2Name}</span>
+                  <span className={currentKey === 'm2' ? 'text-emerald-100' : 'text-emerald-700'}>{m2Units}u</span>
+                </button>
+              </div>
+              {currentKey === 'm2' && (
+                <input
+                  type="text"
+                  value={profile?.member2Name || ''}
+                  onChange={(e) => onUpdateProfile?.({ member2Name: e.target.value })}
+                  placeholder="Member 2 ka naam..."
+                  className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-emerald-500"
+                />
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -154,10 +245,8 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
       <div className="space-y-3">
         {MEALS.map(({ key, label }) => {
           const mealMenu = menuForDay[key];
-          const m = entry[key] || {};
+          const m = activeSlice?.[key] || {};
           const hazri = Math.min(3, Math.max(1, Number(m.hazri || 1)));
-          const persons = Math.max(1, Number(m.persons || 1));
-          const baseUnits = Number(m.units || 0);
           const hazriText = hazri === 1 ? '1st Hazri' : hazri === 2 ? '2nd Hazri (+10u)' : '3rd Hazri (+20u)';
 
           const query = (m.variant || '').toLowerCase().trim();
@@ -177,11 +266,6 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                 <div className="text-right">
                   <span className="text-xs text-slate-400 block">Meal Total</span>
                   <span className="text-base font-bold text-slate-900">{calcMealUnits(m)} u</span>
-                  {m.enabled && (
-                    <span className="block text-[10px] text-slate-500">
-                      {hazri === 1 ? `${baseUnits}u × ${persons}p` : `(${baseUnits}u × ${persons}p × ${hazri}) + ${(hazri - 1) * 10}u`}
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -195,7 +279,7 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                 </div>
               )}
 
-              {/* Custom Dish / Leftover Input with Live Suggestions Dropdown */}
+              {/* Dish / Leftover Input + Live Suggestions */}
               <div className="mt-2.5 relative">
                 <div className="flex items-center gap-1.5">
                   <input
@@ -207,15 +291,11 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                       setFocusedMeal(key);
                       handleDishInput(key, e.target.value, mealMenu.defaultUnits);
                     }}
-                    placeholder="Dish ya bacha khana type karein (suggestions khud aayengi)..."
+                    placeholder="Dish ya bacha khana type karein..."
                     className="w-full text-xs border border-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-emerald-500"
                   />
                   {m.variant && (
-                    <button
-                      type="button"
-                      onClick={() => updateMeal(key, { variant: '', units: mealMenu.defaultUnits })}
-                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-2 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 shrink-0 cursor-pointer"
-                    >
+                    <button type="button" onClick={() => updateMeal(key, { variant: '', units: mealMenu.defaultUnits })} className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-2 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 shrink-0 cursor-pointer">
                       Reset
                     </button>
                   )}
@@ -236,11 +316,7 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                       >
                         <span className="font-medium text-slate-800 truncate">{item.name}</span>
                         <span className="shrink-0 flex items-center gap-1.5">
-                          {item.tag && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
-                              {item.tag}
-                            </span>
-                          )}
+                          {item.tag && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">{item.tag}</span>}
                           <span className="font-bold text-emerald-700">{item.units}u</span>
                         </span>
                       </button>
@@ -250,7 +326,18 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
               </div>
 
               <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <button type="button" onClick={() => updateMeal(key, (cur) => ({ ...cur, enabled: !cur.enabled, persons: cur.persons || 1, hazri: cur.hazri || 1, units: !cur.enabled && Number(cur.units || 0) === 0 ? mealMenu.defaultUnits : Number(cur.units || 0) }))} className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${m.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateMeal(key, (cur) => ({
+                      ...cur,
+                      enabled: !cur.enabled,
+                      hazri: cur.hazri || 1,
+                      units: !cur.enabled && Number(cur.units || 0) === 0 ? mealMenu.defaultUnits : Number(cur.units || 0),
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${m.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+                >
                   {m.enabled ? 'Included ✓' : 'Add Meal'}
                 </button>
 
@@ -264,14 +351,20 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                   </button>
                 </div>
 
-                <div className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold ${persons > 1 ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`} title="Ek ID se kitne logon ka khana">
-                  <button type="button" onClick={() => updateMeal(key, (cur) => ({ ...cur, persons: Math.max(1, Number(cur.persons || 1) - 1) }))} className="p-0.5 rounded hover:bg-white cursor-pointer"><Minus className="w-3 h-3" /></button>
-                  <span className="px-1">{persons}x Log</span>
-                  <button type="button" onClick={() => updateMeal(key, (cur) => ({ ...cur, enabled: true, units: Number(cur.units || 0) || mealMenu.defaultUnits, persons: Math.min(6, Number(cur.persons || 1) + 1) }))} className="p-0.5 rounded hover:bg-white cursor-pointer"><Plus className="w-3 h-3" /></button>
-                </div>
-
-                <button type="button" onClick={() => updateMeal(key, (cur) => { const nextH = (Math.min(3, Math.max(1, Number(cur.hazri || 1))) % 3) + 1; return { ...cur, enabled: true, units: Number(cur.units || 0) || mealMenu.defaultUnits, hazri: nextH }; })} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${hazri === 3 ? 'bg-rose-600 text-white border-rose-600' : hazri === 2 ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
-                  <Users className="w-3.5 h-3.5" /><span>{hazriText}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateMeal(key, (cur) => {
+                      const nextH = (Math.min(3, Math.max(1, Number(cur.hazri || 1))) % 3) + 1;
+                      return { ...cur, enabled: true, units: Number(cur.units || 0) || mealMenu.defaultUnits, hazri: nextH };
+                    })
+                  }
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    hazri === 3 ? 'bg-rose-600 text-white border-rose-600' : hazri === 2 ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{hazriText}</span>
                 </button>
               </div>
             </div>
@@ -287,7 +380,7 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {EXTRA_ITEMS.map((item) => {
-            const qty = entry.extras?.[item.units] || 0;
+            const qty = activeSlice?.extras?.[item.units] || 0;
             return (
               <div key={item.id} className="flex items-center justify-between px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/70">
                 <div>
@@ -303,7 +396,13 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
             );
           })}
         </div>
-        <input type="text" placeholder="Optional note (e.g. 2 roommates lunch, leftover dinner...)" value={entry.note || ''} onChange={(e) => onChangeEntry((prev) => ({ ...prev, note: e.target.value }))} className="mt-3 w-full text-xs border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500" />
+        <input
+          type="text"
+          placeholder="Optional note..."
+          value={activeSlice?.note || ''}
+          onChange={(e) => updateActiveSlice((slice) => ({ ...slice, note: e.target.value }))}
+          className="mt-3 w-full text-xs border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+        />
       </div>
     </div>
   );
