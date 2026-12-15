@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus, Trash2 } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
 import { calcDayTotal, calcMealUnits, calcSingleMemberDay, getDayName } from '../utils/reportHelpers';
 
@@ -69,14 +69,17 @@ export default function DailyTracker({
   onChangeEntry,
 }) {
   const [focusedMeal, setFocusedMeal] = useState(null);
-  const [selectedMember, setSelectedMember] = useState('m1'); // 'm1' | 'm2'
+  const [selectedMember, setSelectedMember] = useState('m1');
+  const [member2Enabled, setMember2Enabled] = useState(() =>
+    Boolean(profile?.member2Name?.trim() || entry?.member2)
+  );
 
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
   const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
   const yesterdayEntry = logs[yesterdayStr];
 
-  const hasMember2 = Boolean(profile?.member2Name?.trim() || entry?.member2);
+  const hasMember2 = member2Enabled || Boolean(profile?.member2Name?.trim() || entry?.member2);
   const m1Name = profile?.name?.trim() || 'Member 1';
   const m2Name = profile?.member2Name?.trim() || 'Member 2';
 
@@ -148,10 +151,19 @@ export default function DailyTracker({
   };
 
   const handleAddMember = () => {
-    if (!profile?.member2Name?.trim()) {
-      onUpdateProfile?.({ member2Name: 'Member 2' });
-    }
+    setMember2Enabled(true);
     setSelectedMember('m2');
+    onUpdateProfile?.({ member2Name: profile?.member2Name?.trim() || 'Member 2' });
+  };
+
+  const handleRemoveMember2 = () => {
+    const label = profile?.member2Name?.trim() || 'Member 2';
+    if (!window.confirm(`Remove "${label}" from this account? (Saved meal logs remain intact.)`)) {
+      return;
+    }
+    setMember2Enabled(false);
+    setSelectedMember('m1');
+    onUpdateProfile?.({ member2Name: '' });
   };
 
   return (
@@ -228,13 +240,24 @@ export default function DailyTracker({
                 </button>
               </div>
               {currentKey === 'm2' && (
-                <input
-                  type="text"
-                  value={profile?.member2Name || ''}
-                  onChange={(e) => onUpdateProfile?.({ member2Name: e.target.value })}
-                  placeholder="Member 2 ka naam..."
-                  className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-emerald-500"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={profile?.member2Name || ''}
+                    onChange={(e) => onUpdateProfile?.({ member2Name: e.target.value })}
+                    placeholder="Member 2 ka naam..."
+                    className="flex-1 text-xs border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRemoveMember2}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer shrink-0"
+                    title="Delete Member 2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
               )}
             </div>
           )}
