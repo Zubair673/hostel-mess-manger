@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
-import { calcDayTotal, calcMealUnits } from '../utils/reportHelpers';
+import { calcDayTotal, calcMealUnits, getDayName } from '../utils/reportHelpers';
 
 const MEALS = [
   { key: 'breakfast', label: 'Breakfast (ناشتہ)' },
@@ -9,52 +9,66 @@ const MEALS = [
   { key: 'dinner', label: 'Dinner (رات کا کھانا)' },
 ];
 
-const DISH_RULES = [
-  { keys: ['biryani', 'pulao', 'jalfrezi', 'qeema', 'qorma', 'roast'], units: 120 },
-  { keys: ['haleem', 'lobia', 'daal mash', 'chicken chanay'], units: 90 },
-  { keys: ['sabzi', 'daal chana', 'achar'], units: 80 },
-  { keys: ['anda paratha', 'paratha'], units: 70 },
-  { keys: ['chanay', 'bhujia', 'naan chanay'], units: 60 },
-  { keys: ['french toast'], units: 50 },
-  { keys: ['sweet'], units: 40 },
-  { keys: ['chai', 'jam', 'malai'], units: 25 },
-  { keys: ['dahi'], units: 20 },
-  { keys: ['roti', 'naan'], units: 15 },
-];
-
-const detectUnitsFromName = (rawName, menuForDay) => {
-  const text = String(rawName || '').toLowerCase().trim();
-  if (!text) return null;
-
-  // Agar bacha khana / kal / dopehr / raat / subah likha ho toh relevant meal ke units detect karo
-  if (text.includes('dopehr') || text.includes('lunch')) {
-    return Number(menuForDay?.lunch?.defaultUnits || 120);
-  }
-  if (text.includes('raat') || text.includes('dinner')) {
-    return Number(menuForDay?.dinner?.defaultUnits || 80);
-  }
-  if (text.includes('subah') || text.includes('nashta') || text.includes('breakfast')) {
-    const b = Number(menuForDay?.breakfast?.defaultUnits || 60);
-    return b > 0 ? b : 60;
-  }
-
-  for (const rule of DISH_RULES) {
-    if (rule.keys.some((k) => text.includes(k))) return rule.units;
-  }
-  return null;
-};
-
 const shiftDate = (dateStr, delta) => {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d + delta);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 };
 
+// Poore hafte ke menu + extra items se master dish catalog banao
+const buildAllDishes = () => {
+  const map = new Map();
+  const add = (name, units, tag = '') => {
+    const clean = name.trim();
+    if (!clean || units <= 0) return;
+    const key = clean.toLowerCase();
+    if (!map.has(key)) map.set(key, { name: clean, units, tag });
+  };
+
+  Object.entries(WEEKLY_MENU).forEach(([day, menu]) => {
+    ['breakfast', 'lunch', 'dinner'].forEach((mealKey) => {
+      const m = menu[mealKey];
+      if (!m || m.isOff) return;
+      if (m.variants) {
+        m.variants.forEach((v) => add(v.label, v.units, day.slice(0, 3)));
+      } else if (m.defaultUnits > 0) {
+        add(m.name, m.defaultUnits, day.slice(0, 3));
+      }
+    });
+  });
+
+  EXTRA_ITEMS.forEach((item) => add(item.name, item.units, 'Extra'));
+  return Array.from(map.values());
+};
+
+const ALL_DISHES = buildAllDishes();
+
+// Longest-match-first smart unit detector
+const detectUnits = (rawText, dynamicItems) => {
+  const q = String(rawText || '').toLowerCase().trim();
+  if (!q) return null;
+
+  const pool = [...dynamicItems, ...ALL_DISHES].sort((a, b) => b.name.length - a.name.length);
+  const exact = pool.find((item) => item.name.toLowerCase() === q);
+  if (exact) return exact.units;
+
+  const partial = pool.find((item) => {
+    const target = item.name.toLowerCase();
+    return target.includes(q) || q.includes(target);
+  });
+  return partial ? partial.units : null;
+};
+
 export default function DailyTracker({ selectedDate, onDateChange, dayName, entry, logs = {}, onChangeEntry }) {
+  const [focusedMeal, setFocusedMeal] = useState(null);
+
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
+  const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
+  const yesterdayEntry = logs[yesterdayStr];
+
   const totalUnits = calcDayTotal(entry);
-  const yesterdayUnits = calcDayTotal(logs[yesterdayStr]);
+  const yesterdayUnits = calcDayTotal(yesterdayEntry);
 
   const monthAvgUnits = useMemo(() => {
     const prefix = selectedDate.slice(0, 7);
@@ -62,6 +76,21 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
     if (!active.length) return 0;
     return (active.reduce((sum, d) => sum + calcDayTotal(logs[d]), 0) / active.length).toFixed(1);
   }, [logs, selectedDate]);
+
+  // Aaj aur kal ke meals se dynamic leftover suggestions
+  const dynamicLeftovers = useMemo(() => {
+    const prevD = Number(yesterdayEntry?.dinner?.units || 0) || Number(yesterdayMenu?.dinner?.defaultUnits || 80);
+    const prevL = Number(yesterdayEntry?.lunch?.units || 0) || Number(yesterdayMenu?.lunch?.defaultUnits || 120);
+    const curL = Number(entry?.lunch?.units || 0) || Number(menuForDay?.lunch?.defaultUnits || 120);
+    const curB = Number(entry?.breakfast?.units || 0) || Number(menuForDay?.breakfast?.defaultUnits || 60);
+
+    return [
+      { name: `Dopehr Ka Bacha (${entry?.lunch?.variant || menuForDay?.lunch?.name || 'Lunch'})`, units: curL, tag: 'Leftover' },
+      { name: `Kal Raat Ka Bacha (${yesterdayEntry?.dinner?.variant || yesterdayMenu?.dinner?.name || 'Dinner'})`, units: prevD, tag: 'Leftover' },
+      { name: `Kal Dopehr Ka Bacha (${yesterdayEntry?.lunch?.variant || yesterdayMenu?.lunch?.name || 'Lunch'})`, units: prevL, tag: 'Leftover' },
+      ...(curB > 0 ? [{ name: `Subah Ka Bacha (${entry?.breakfast?.variant || menuForDay?.breakfast?.name || 'Breakfast'})`, units: curB, tag: 'Leftover' }] : []),
+    ];
+  }, [entry, yesterdayEntry, menuForDay, yesterdayMenu]);
 
   const updateMeal = (key, updater) => {
     onChangeEntry((prev) => {
@@ -71,17 +100,14 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
     });
   };
 
-  const handleCustomDishChange = (key, value, fallbackUnits) => {
-    const detected = detectUnitsFromName(value, menuForDay);
-    updateMeal(key, (cur) => {
-      const hasText = value.trim().length > 0;
-      return {
-        ...cur,
-        variant: value,
-        enabled: hasText ? true : cur.enabled,
-        units: detected !== null ? detected : Number(cur.units ?? fallbackUnits ?? 0),
-      };
-    });
+  const handleDishInput = (key, value, fallbackUnits) => {
+    const detected = detectUnits(value, dynamicLeftovers);
+    updateMeal(key, (cur) => ({
+      ...cur,
+      variant: value,
+      enabled: value.trim().length > 0 ? true : cur.enabled,
+      units: detected !== null ? detected : Number(cur.units ?? fallbackUnits ?? 0),
+    }));
   };
 
   const adjustExtra = (unitVal, delta) => {
@@ -134,6 +160,11 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
           const baseUnits = Number(m.units || 0);
           const hazriText = hazri === 1 ? '1st Hazri' : hazri === 2 ? '2nd Hazri (+10u)' : '3rd Hazri (+20u)';
 
+          const query = (m.variant || '').toLowerCase().trim();
+          const suggestions = [...dynamicLeftovers, ...ALL_DISHES]
+            .filter((item) => !query || item.name.toLowerCase().includes(query) || item.tag.toLowerCase().includes(query))
+            .slice(0, 7);
+
           return (
             <div key={key} className={`bg-white rounded-2xl border p-4 transition ${m.enabled ? 'border-emerald-300 shadow-xs' : 'border-slate-200'}`}>
               <div className="flex items-start justify-between gap-2">
@@ -164,15 +195,58 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                 </div>
               )}
 
-              {/* Custom Dish / Bacha Khana Input with Auto-Unit Detection */}
-              <div className="mt-2.5">
-                <input
-                  type="text"
-                  value={m.variant || ''}
-                  onChange={(e) => handleCustomDishChange(key, e.target.value, mealMenu.defaultUnits)}
-                  placeholder="Khud dish / bacha khana likhein (units khud detect honge, e.g. Dopehr ka bacha, Biryani)..."
-                  className="w-full text-xs border border-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-emerald-500"
-                />
+              {/* Custom Dish / Leftover Input with Live Suggestions Dropdown */}
+              <div className="mt-2.5 relative">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={m.variant || ''}
+                    onFocus={() => setFocusedMeal(key)}
+                    onBlur={() => setTimeout(() => setFocusedMeal((prev) => (prev === key ? null : prev)), 150)}
+                    onChange={(e) => {
+                      setFocusedMeal(key);
+                      handleDishInput(key, e.target.value, mealMenu.defaultUnits);
+                    }}
+                    placeholder="Dish ya bacha khana type karein (suggestions khud aayengi)..."
+                    className="w-full text-xs border border-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                  />
+                  {m.variant && (
+                    <button
+                      type="button"
+                      onClick={() => updateMeal(key, { variant: '', units: mealMenu.defaultUnits })}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 px-2 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 shrink-0 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+
+                {focusedMeal === key && suggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-slate-100">
+                    {suggestions.map((item) => (
+                      <button
+                        key={`${item.tag}-${item.name}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          updateMeal(key, { enabled: true, variant: item.name, units: item.units });
+                          setFocusedMeal(null);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="font-medium text-slate-800 truncate">{item.name}</span>
+                        <span className="shrink-0 flex items-center gap-1.5">
+                          {item.tag && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                              {item.tag}
+                            </span>
+                          )}
+                          <span className="font-bold text-emerald-700">{item.units}u</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
