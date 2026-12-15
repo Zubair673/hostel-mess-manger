@@ -4,13 +4,17 @@ export const getDayName = (dateStr) => {
   return days[new Date(y, m - 1, d).getDay()];
 };
 
-const calcMealUnits = (meal) => {
+// Hazri count (1, 2, 3) aur persons count (1, 2, 3...) ke mutabiq meal units:
+// 1st hazri: base * persons
+// 2nd hazri: base * (persons * 2) + 10
+// 3rd hazri: base * (persons * 3) + 20
+export const calcMealUnits = (meal) => {
   if (!meal || !meal.enabled) return 0;
-  const baseUnits = Number(meal.units || 0);
-  const isSecondHazri = meal.hazri === 2;
-  const combinedUnits = isSecondHazri ? baseUnits * 2 : baseUnits;
-  const secondHazriExtra = isSecondHazri ? 10 : 0;
-  return combinedUnits + secondHazriExtra;
+  const baseUnits = Math.max(0, Number(meal.units || 0));
+  const persons = Math.max(1, Number(meal.persons || 1));
+  const hazri = Math.min(3, Math.max(1, Number(meal.hazri || 1)));
+  const hazriExtra = hazri > 1 ? (hazri - 1) * 10 : 0;
+  return baseUnits * persons * hazri + hazriExtra;
 };
 
 export const calcDayTotal = (entry) => {
