@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UtensilsCrossed } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
-import { calcDayTotal, calcMealUnits, getDayName } from '../utils/reportHelpers';
+import { calcDayTotal, calcMealUnits } from '../utils/reportHelpers';
 
 const MEALS = [
   { key: 'breakfast', label: 'Breakfast (ناشتہ)' },
@@ -9,44 +9,52 @@ const MEALS = [
   { key: 'dinner', label: 'Dinner (رات کا کھانا)' },
 ];
 
+const DISH_RULES = [
+  { keys: ['biryani', 'pulao', 'jalfrezi', 'qeema', 'qorma', 'roast'], units: 120 },
+  { keys: ['haleem', 'lobia', 'daal mash', 'chicken chanay'], units: 90 },
+  { keys: ['sabzi', 'daal chana', 'achar'], units: 80 },
+  { keys: ['anda paratha', 'paratha'], units: 70 },
+  { keys: ['chanay', 'bhujia', 'naan chanay'], units: 60 },
+  { keys: ['french toast'], units: 50 },
+  { keys: ['sweet'], units: 40 },
+  { keys: ['chai', 'jam', 'malai'], units: 25 },
+  { keys: ['dahi'], units: 20 },
+  { keys: ['roti', 'naan'], units: 15 },
+];
+
+const detectUnitsFromName = (rawName, menuForDay) => {
+  const text = String(rawName || '').toLowerCase().trim();
+  if (!text) return null;
+
+  // Agar bacha khana / kal / dopehr / raat / subah likha ho toh relevant meal ke units detect karo
+  if (text.includes('dopehr') || text.includes('lunch')) {
+    return Number(menuForDay?.lunch?.defaultUnits || 120);
+  }
+  if (text.includes('raat') || text.includes('dinner')) {
+    return Number(menuForDay?.dinner?.defaultUnits || 80);
+  }
+  if (text.includes('subah') || text.includes('nashta') || text.includes('breakfast')) {
+    const b = Number(menuForDay?.breakfast?.defaultUnits || 60);
+    return b > 0 ? b : 60;
+  }
+
+  for (const rule of DISH_RULES) {
+    if (rule.keys.some((k) => text.includes(k))) return rule.units;
+  }
+  return null;
+};
+
 const shiftDate = (dateStr, delta) => {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d + delta);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 };
 
-const getCarryover = (mealKey, menu, yMenu, entry, yEntry) => {
-  const prevD = Number(yEntry?.dinner?.units || 0) || Number(yMenu?.dinner?.defaultUnits || 80);
-  const prevL = Number(yEntry?.lunch?.units || 0) || Number(yMenu?.lunch?.defaultUnits || 120);
-  const curL = Number(entry?.lunch?.units || 0) || Number(menu?.lunch?.defaultUnits || 120);
-  const curB = Number(entry?.breakfast?.units || 0) || Number(menu?.breakfast?.defaultUnits || 60);
-
-  if (mealKey === 'breakfast') {
-    return [
-      { label: `Kal Raat Ka Bacha (${yMenu?.dinner?.name || 'Dinner'})`, units: prevD },
-      { label: `Kal Dopehr Ka Bacha (${yMenu?.lunch?.name || 'Lunch'})`, units: prevL },
-    ];
-  }
-  if (mealKey === 'lunch') {
-    return [
-      ...(curB > 0 ? [{ label: `Subah Ka Bacha (${menu?.breakfast?.name || 'Breakfast'})`, units: curB }] : []),
-      { label: `Kal Raat Ka Bacha (${yMenu?.dinner?.name || 'Dinner'})`, units: prevD },
-    ];
-  }
-  return [
-    { label: `Dopehr Ka Bacha (${menu?.lunch?.name || 'Lunch'})`, units: curL },
-    ...(curB > 0 ? [{ label: `Subah Ka Bacha (${menu?.breakfast?.name || 'Breakfast'})`, units: curB }] : []),
-  ];
-};
-
 export default function DailyTracker({ selectedDate, onDateChange, dayName, entry, logs = {}, onChangeEntry }) {
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
-  const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
-  const yesterdayEntry = logs[yesterdayStr];
-
   const totalUnits = calcDayTotal(entry);
-  const yesterdayUnits = calcDayTotal(yesterdayEntry);
+  const yesterdayUnits = calcDayTotal(logs[yesterdayStr]);
 
   const monthAvgUnits = useMemo(() => {
     const prefix = selectedDate.slice(0, 7);
@@ -60,6 +68,19 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
       const cur = prev[key] || {};
       const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
       return { ...prev, [key]: next };
+    });
+  };
+
+  const handleCustomDishChange = (key, value, fallbackUnits) => {
+    const detected = detectUnitsFromName(value, menuForDay);
+    updateMeal(key, (cur) => {
+      const hasText = value.trim().length > 0;
+      return {
+        ...cur,
+        variant: value,
+        enabled: hasText ? true : cur.enabled,
+        units: detected !== null ? detected : Number(cur.units ?? fallbackUnits ?? 0),
+      };
     });
   };
 
@@ -111,7 +132,6 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
           const hazri = Math.min(3, Math.max(1, Number(m.hazri || 1)));
           const persons = Math.max(1, Number(m.persons || 1));
           const baseUnits = Number(m.units || 0);
-          const carryover = getCarryover(key, menuForDay, yesterdayMenu, entry, yesterdayEntry);
           const hazriText = hazri === 1 ? '1st Hazri' : hazri === 2 ? '2nd Hazri (+10u)' : '3rd Hazri (+20u)';
 
           return (
@@ -119,7 +139,7 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-xs font-semibold text-emerald-700 uppercase">{label}</span>
-                  <h3 className="text-base font-bold text-slate-800 mt-0.5">{m.variant || mealMenu.name}</h3>
+                  <h3 className="text-base font-bold text-slate-800 mt-0.5">{mealMenu.name}</h3>
                   {mealMenu.isOff && <span className="inline-block mt-1 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md font-medium">Naagha (Off) — Default 0</span>}
                   {mealMenu.isSurprise && <span className="inline-block mt-1 text-xs bg-purple-100 text-purple-800 px-2 py-0.5 rounded-md font-medium">Surprise — Units enter karein</span>}
                 </div>
@@ -144,20 +164,15 @@ export default function DailyTracker({ selectedDate, onDateChange, dayName, entr
                 </div>
               )}
 
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-0.5">
-                  <UtensilsCrossed className="w-3 h-3 text-emerald-700" /><span>Bacha Khana:</span>
-                </span>
-                {carryover.map((opt) => (
-                  <button key={opt.label} type="button" onClick={() => updateMeal(key, { enabled: true, variant: opt.label, units: opt.units })} className={`text-[11px] px-2 py-0.5 rounded-full border transition cursor-pointer ${m.variant === opt.label ? 'bg-sky-700 text-white border-sky-700 font-medium' : 'bg-sky-50/70 text-sky-800 border-sky-200 hover:bg-sky-100'}`}>
-                    {opt.label} ({opt.units}u)
-                  </button>
-                ))}
-                {m.variant && (
-                  <button type="button" onClick={() => updateMeal(key, { variant: '', units: mealMenu.defaultUnits })} className="text-[11px] text-slate-400 hover:text-slate-600 px-1.5 cursor-pointer">
-                    Reset Menu
-                  </button>
-                )}
+              {/* Custom Dish / Bacha Khana Input with Auto-Unit Detection */}
+              <div className="mt-2.5">
+                <input
+                  type="text"
+                  value={m.variant || ''}
+                  onChange={(e) => handleCustomDishChange(key, e.target.value, mealMenu.defaultUnits)}
+                  placeholder="Khud dish / bacha khana likhein (units khud detect honge, e.g. Dopehr ka bacha, Biryani)..."
+                  className="w-full text-xs border border-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                />
               </div>
 
               <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
