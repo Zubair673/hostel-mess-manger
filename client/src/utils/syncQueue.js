@@ -21,7 +21,9 @@ export const writeQueue = (uid, queue) => {
 export const enqueueSyncOp = (uid, op) => {
   if (!uid) return [];
   const filtered = readQueue(uid).filter((x) => {
-    if (op.type === 'putLog') return !(x.type === 'putLog' && x.date === op.date);
+    if (op.type === 'putLog' || op.type === 'deleteLog') {
+      return !((x.type === 'putLog' || x.type === 'deleteLog') && x.date === op.date);
+    }
     if (op.type === 'putMonth' || op.type === 'deleteMonth') {
       return !((x.type === 'putMonth' || x.type === 'deleteMonth') && x.monthKey === op.monthKey);
     }
@@ -36,6 +38,7 @@ export const enqueueSyncOp = (uid, op) => {
 const sendQueuedItem = async (item, uid) => {
   const config = { headers: { 'x-user-id': uid } };
   if (item.type === 'putLog') await axios.put(`${API_BASE}/logs/${item.date}`, item.payload, config);
+  else if (item.type === 'deleteLog') await axios.delete(`${API_BASE}/logs/${item.date}`, config);
   else if (item.type === 'putMonth') await axios.put(`${API_BASE}/months/${item.monthKey}`, item.payload, config);
   else if (item.type === 'deleteMonth') await axios.delete(`${API_BASE}/months/${item.monthKey}`, config);
   else if (item.type === 'putProfile') await axios.put(`${API_BASE}/profile`, item.payload, config);
