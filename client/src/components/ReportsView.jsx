@@ -103,7 +103,7 @@ export default function ReportsView({
   };
 
   const handleDeleteGapDay = (dateStr) => {
-    if (!window.confirm(`Delete saved gap/entry for ${dateStr}?`)) return;
+    if (!window.confirm(`Delete gap/entry for ${dateStr}?`)) return;
     onDeleteLog?.(dateStr);
     if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
   };
@@ -143,7 +143,6 @@ export default function ReportsView({
 
   return (
     <div className="space-y-4">
-      {/* Student & Room Profile */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3 print:hidden">
         <div className="flex items-center gap-2">
           <User className="w-4 h-4 text-emerald-700" />
@@ -159,7 +158,6 @@ export default function ReportsView({
         </div>
       </div>
 
-      {/* Month Switcher & Bill Calculator */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
           <div className="flex flex-wrap items-end gap-3">
@@ -239,7 +237,6 @@ export default function ReportsView({
           </div>
         </div>
 
-        {/* Bill Summary Slip */}
         <div className="bg-emerald-700 text-white rounded-2xl p-4 space-y-2 print:bg-white print:text-slate-900 print:border print:border-slate-300">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100 print:text-slate-600">
             <span>{billHeader}{billLabel ? ` • ${billLabel}` : ''}</span>
@@ -260,7 +257,6 @@ export default function ReportsView({
           </p>
         </div>
 
-        {/* Export / Print Actions */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
           <button type="button" onClick={handleCopyBill} className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer">
             {copied ? <><Check className="w-4 h-4 text-emerald-600" /><span className="text-emerald-700">Bill Copied!</span></> : <><Copy className="w-4 h-4" /><span>Copy Bill</span></>}
@@ -274,7 +270,6 @@ export default function ReportsView({
         </div>
       </div>
 
-      {/* Other Months */}
       {otherMonths.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5 print:hidden">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">Other Recorded Months (Click to Open)</h3>
@@ -302,7 +297,6 @@ export default function ReportsView({
         </div>
       )}
 
-      {/* Selected Day Breakdown */}
       {selectedDayEntry && (
         <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-4 space-y-2.5 print:hidden">
           <div className="flex items-center justify-between gap-2">
@@ -330,7 +324,6 @@ export default function ReportsView({
         </div>
       )}
 
-      {/* Weekly Breakdown (All Past Days + Deletable Gap Chips) */}
       <div className="space-y-3 print:hidden">
         <h3 className="text-sm font-bold text-slate-700 px-1">Weekly Breakdown ({activeMonth})</h3>
         {Object.entries(report.weeks || {}).map(([weekTitle, weekData]) => (
@@ -372,7 +365,7 @@ export default function ReportsView({
                           </span>
                         )}
                       </button>
-                      {isGap && item.hasLog && onDeleteLog && (
+                      {isGap && onDeleteLog && (
                         <button
                           type="button"
                           onClick={() => handleDeleteGapDay(item.date)}

@@ -69,7 +69,6 @@ export default function App() {
     [userId]
   );
 
-  // Load local data when userId changes
   useEffect(() => {
     if (!userId) return;
     setLogs(readJson(scopedKey('hostel_mess_logs_v1', userId), {}));
@@ -86,7 +85,6 @@ export default function App() {
     setPendingCount(readQueue(userId).length);
   }, [userId]);
 
-  // Initial server sync + online listener
   useEffect(() => {
     if (!userId) return;
     let mounted = true;
@@ -121,7 +119,6 @@ export default function App() {
     };
   }, [userId, runFlush]);
 
-  // Persist scoped localStorage slices
   useEffect(() => {
     if (userId) localStorage.setItem(scopedKey('hostel_mess_logs_v1', userId), JSON.stringify(logs));
   }, [logs, userId]);
@@ -172,6 +169,18 @@ export default function App() {
       }, 400);
       return { ...prev, [targetDate]: next };
     });
+  };
+
+  const deleteDayLog = (dateStr) => {
+    setLogs((prev) => {
+      const next = { ...prev };
+      delete next[dateStr];
+      return next;
+    });
+    dispatchSync(
+      () => axios.delete(`${API_BASE}/logs/${dateStr}`, authHeaders),
+      { type: 'deleteLog', date: dateStr }
+    );
   };
 
   const updateMonthConfig = (monthKey, patch) => {
@@ -278,6 +287,7 @@ export default function App() {
             onUpdateProfile={updateProfile}
             onUpdateMonthConfig={updateMonthConfig}
             onDeleteMonthConfig={deleteMonthConfig}
+            onDeleteLog={deleteDayLog}
             onSelectDate={(d) => { setSelectedDate(d); setActiveTab('daily'); }}
           />
         )}
