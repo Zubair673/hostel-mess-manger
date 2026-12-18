@@ -102,7 +102,8 @@ export default function ReportsView({
     }
   };
 
-  const handleDeleteGapDay = (dateStr) => {
+  const handleDeleteGapDay = (e, dateStr) => {
+    e.stopPropagation();
     onDeleteLog?.(dateStr);
     if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
   };
@@ -364,10 +365,10 @@ export default function ReportsView({
                           </span>
                         )}
                       </button>
-                      {isGap && onDeleteLog && (
+                      {isGap && item.hasLog && onDeleteLog && (
                         <button
                           type="button"
-                          onClick={() => handleDeleteGapDay(item.date)}
+                          onClick={(e) => handleDeleteGapDay(e, item.date)}
                           className="pr-1.5 py-1 text-amber-700 hover:text-rose-600 cursor-pointer"
                           title={`Delete ${item.date} gap`}
                           aria-label={`Delete ${item.date} gap`}
