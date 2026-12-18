@@ -48,10 +48,17 @@ const getWeekBucket = (dayNum) => {
   return 'Week 5 (29-31)';
 };
 
-export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'combined') => {
+export const buildMonthlyReport = (
+  monthKey,
+  logs,
+  monthConfig = {},
+  mode = 'combined',
+  dismissedDates = []
+) => {
   const [year, month] = monthKey.split('-').map(Number);
   const daysInMonth = new Date(year, month, 0).getDate();
   const todayStr = getTodayLocalStr();
+  const dismissedSet = new Set(dismissedDates || []);
 
   const weeks = {
     'Week 1 (1-7)': { units: 0, days: 0, entries: [] },
@@ -69,9 +76,12 @@ export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'com
     const hasLog = Object.prototype.hasOwnProperty.call(logs || {}, date);
     if (date > todayStr && !hasLog) continue;
 
-    allDates.push(date);
     const entry = logs?.[date];
     const dayUnits = calcDayTotal(entry, mode);
+
+    if (dayUnits === 0 && dismissedSet.has(date)) continue;
+
+    allDates.push(date);
     dailyTotalUnits += dayUnits;
 
     const weekLabel = getWeekBucket(dayNum);

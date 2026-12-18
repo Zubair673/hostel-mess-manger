@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText, X } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText, X, RotateCcw } from 'lucide-react';
 import { buildMonthlyReport } from '../utils/reportHelpers';
 
 const getCurrentMonthKey = () => {
@@ -46,6 +46,32 @@ export default function ReportsView({
   const resolvedHostel = profile?.hostel || '';
   const resolvedRoom = profile?.room || '';
 
+  const dismissedKey = `hostel_mess_dismissed_gaps_v1_${(userId || 'guest').toLowerCase()}`;
+  const [dismissedDates, setDismissedDates] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
+      setDismissedDates(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setDismissedDates([]);
+    }
+  }, [dismissedKey]);
+
+  const persistDismissed = (next) => {
+    setDismissedDates(next);
+    try {
+      localStorage.setItem(dismissedKey, JSON.stringify(next));
+    } catch {}
+  };
+
   const hasMember2 = useMemo(
     () => Boolean(member2Name.trim() || Object.values(logs || {}).some((entry) => entry?.member2)),
     [member2Name, logs]
@@ -69,13 +95,30 @@ export default function ReportsView({
   const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : currentMonth;
   const config = monthConfigs?.[activeMonth] || { rate: '', fixedCharges: '', manualUnits: '', isPaid: false };
 
-  const report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, activeMode), [activeMonth, logs, config, activeMode]);
-  const m1Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm1'), [activeMonth, logs, config]);
-  const m2Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm2'), [activeMonth, logs, config]);
+  const report = useMemo(
+    () => buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates),
+    [activeMonth, logs, config, activeMode, dismissedDates]
+  );
+  const m1Report = useMemo(
+    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates),
+    [activeMonth, logs, config, dismissedDates]
+  );
+  const m2Report = useMemo(
+    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm2', dismissedDates),
+    [activeMonth, logs, config, dismissedDates]
+  );
 
   const otherMonths = useMemo(
-    () => availableMonths.filter((m) => m !== activeMonth).map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode)),
-    [availableMonths, activeMonth, logs, monthConfigs, activeMode]
+    () =>
+      availableMonths
+        .filter((m) => m !== activeMonth)
+        .map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode, dismissedDates)),
+    [availableMonths, activeMonth, logs, monthConfigs, activeMode, dismissedDates]
+  );
+
+  const monthDismissedCount = useMemo(
+    () => dismissedDates.filter((d) => d.startsWith(`${activeMonth}-`)).length,
+    [dismissedDates, activeMonth]
   );
 
   const handleAddMonth = (e) => {
@@ -104,8 +147,14 @@ export default function ReportsView({
 
   const handleDeleteGapDay = (e, dateStr) => {
     e.stopPropagation();
+    const next = Array.from(new Set([...dismissedDates, dateStr]));
+    persistDismissed(next);
     onDeleteLog?.(dateStr);
     if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
+  };
+
+  const handleRestoreMonthGaps = () => {
+    persistDismissed(dismissedDates.filter((d) => !d.startsWith(`${activeMonth}-`)));
   };
 
   const billLabel =
@@ -325,7 +374,19 @@ export default function ReportsView({
       )}
 
       <div className="space-y-3 print:hidden">
-        <h3 className="text-sm font-bold text-slate-700 px-1">Weekly Breakdown ({activeMonth})</h3>
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-sm font-bold text-slate-700">Weekly Breakdown ({activeMonth})</h3>
+          {monthDismissedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleRestoreMonthGaps}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore {monthDismissedCount} hidden gap{monthDismissedCount === 1 ? '' : 's'}</span>
+            </button>
+          )}
+        </div>
         {Object.entries(report.weeks || {}).map(([weekTitle, weekData]) => (
           <div key={weekTitle} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
             <div className="flex items-center justify-between">
@@ -365,7 +426,7 @@ export default function ReportsView({
                           </span>
                         )}
                       </button>
-                      {isGap && item.hasLog && onDeleteLog && (
+                      {isGap && onDeleteLog && (
                         <button
                           type="button"
                           onClick={(e) => handleDeleteGapDay(e, item.date)}
