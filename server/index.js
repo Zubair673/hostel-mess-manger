@@ -82,6 +82,19 @@ app.put('/api/logs/:date', async (req, res) => {
   }
 });
 
+// 2b. Delete a single day log from MongoDB
+app.delete('/api/logs/:date', async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    const { date } = req.params;
+    await DayLog.deleteOne({ userId, date });
+    res.json({ ok: true, date });
+  } catch (err) {
+    console.error('DELETE /api/logs/:date error:', err);
+    res.status(500).json({ error: 'Failed to delete day log' });
+  }
+});
+
 // 3. Save/Update month bill config
 app.put('/api/months/:monthKey', async (req, res) => {
   try {
