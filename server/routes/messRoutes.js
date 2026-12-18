@@ -44,6 +44,22 @@ router.put('/logs/:date', async (req, res) => {
   }
 });
 
+router.delete('/logs/:date', async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    const { date } = req.params;
+    const doc = await getOrCreateState(userId);
+    const next = { ...(doc.logs || {}) };
+    delete next[date];
+    doc.logs = next;
+    doc.markModified('logs');
+    await doc.save();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.put('/months/:monthKey', async (req, res) => {
   try {
     const userId = getUserId(req);
