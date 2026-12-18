@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText } from 'lucide-react';
+import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText, X } from 'lucide-react';
 import { buildMonthlyReport } from '../utils/reportHelpers';
 
 const getCurrentMonthKey = () => {
@@ -28,7 +28,17 @@ const buildBillText = ({ profile, report, billLabel }) =>
     '========================================',
   ].filter(Boolean).join('\n');
 
-export default function ReportsView({ logs, monthConfigs, userId = '', profile, onUpdateProfile, onUpdateMonthConfig, onDeleteMonthConfig, onSelectDate }) {
+export default function ReportsView({
+  logs,
+  monthConfigs,
+  userId = '',
+  profile,
+  onUpdateProfile,
+  onUpdateMonthConfig,
+  onDeleteMonthConfig,
+  onDeleteLog,
+  onSelectDate,
+}) {
   const currentMonth = getCurrentMonthKey();
   const resolvedId = (profile?.userId || userId || '').toUpperCase();
   const resolvedName = profile?.name || '';
@@ -41,7 +51,6 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
     [member2Name, logs]
   );
 
-  // Default: 'combined' | 'm1' | 'm2'
   const [billMode, setBillMode] = useState('combined');
   const activeMode = hasMember2 ? billMode : 'combined';
 
@@ -91,6 +100,12 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
       setSelectedMonth(currentMonth);
       setSelectedDayEntry(null);
     }
+  };
+
+  const handleDeleteGapDay = (dateStr) => {
+    if (!window.confirm(`Delete saved gap/entry for ${dateStr}?`)) return;
+    onDeleteLog?.(dateStr);
+    if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
   };
 
   const billLabel =
@@ -178,7 +193,6 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </button>
         </div>
 
-        {/* Combined / Member 1 Bill / Member 2 Bill Switcher */}
         {hasMember2 && (
           <div className="grid grid-cols-3 gap-2 print:hidden">
             {[
@@ -191,15 +205,11 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
                 type="button"
                 onClick={() => { setBillMode(item.id); setSelectedDayEntry(null); }}
                 className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                  activeMode === item.id
-                    ? 'bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                  activeMode === item.id ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
                 }`}
               >
                 <span className="block text-xs font-bold truncate">{item.title}</span>
-                <span className={`block text-[11px] font-semibold mt-0.5 ${activeMode === item.id ? 'text-emerald-100' : 'text-emerald-700'}`}>
-                  {item.sub}
-                </span>
+                <span className={`block text-[11px] font-semibold mt-0.5 ${activeMode === item.id ? 'text-emerald-100' : 'text-emerald-700'}`}>{item.sub}</span>
               </button>
             ))}
           </div>
@@ -229,7 +239,7 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </div>
         </div>
 
-        {/* Bill Summary Slip (Active Bill — Combined / Member 1 / Member 2) */}
+        {/* Bill Summary Slip */}
         <div className="bg-emerald-700 text-white rounded-2xl p-4 space-y-2 print:bg-white print:text-slate-900 print:border print:border-slate-300">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100 print:text-slate-600">
             <span>{billHeader}{billLabel ? ` • ${billLabel}` : ''}</span>
@@ -250,7 +260,7 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
           </p>
         </div>
 
-        {/* Export / Print Actions for Active Bill */}
+        {/* Export / Print Actions */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 print:hidden">
           <button type="button" onClick={handleCopyBill} className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer">
             {copied ? <><Check className="w-4 h-4 text-emerald-600" /><span className="text-emerald-700">Bill Copied!</span></> : <><Copy className="w-4 h-4" /><span>Copy Bill</span></>}
@@ -320,7 +330,7 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
         </div>
       )}
 
-      {/* Weekly Breakdown */}
+      {/* Weekly Breakdown (All Past Days + Deletable Gap Chips) */}
       <div className="space-y-3 print:hidden">
         <h3 className="text-sm font-bold text-slate-700 px-1">Weekly Breakdown ({activeMonth})</h3>
         {Object.entries(report.weeks || {}).map(([weekTitle, weekData]) => (
@@ -336,17 +346,44 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
               <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1.5">
                 {weekData.entries.map((item) => {
                   const active = selectedDayEntry?.date === item.date;
+                  const isGap = item.units === 0;
                   return (
-                    <button key={item.date} type="button" onClick={() => setSelectedDayEntry(active ? null : item)} className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg transition cursor-pointer ${active ? 'bg-emerald-700 text-white font-semibold' : 'bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800'}`}>
-                      <Calendar className="w-3 h-3 opacity-70" />
-                      <span className="font-medium">{item.date.slice(8)}:</span>
-                      <span className="font-bold">{item.units}u</span>
-                      {item.units === 0 && (
-                        <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">
-                          Gap
-                        </span>
+                    <div
+                      key={item.date}
+                      className={`inline-flex items-center gap-1 text-xs rounded-lg border transition ${
+                        active
+                          ? 'bg-emerald-700 text-white border-emerald-700 font-semibold'
+                          : isGap
+                          ? 'bg-amber-50/70 text-slate-700 border-amber-200 hover:bg-amber-50'
+                          : 'bg-slate-100 text-slate-800 border-transparent hover:bg-emerald-50 hover:text-emerald-800'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDayEntry(active ? null : item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer"
+                      >
+                        <Calendar className="w-3 h-3 opacity-70" />
+                        <span className="font-medium">{item.date.slice(8)}:</span>
+                        <span className="font-bold">{item.units}u</span>
+                        {isGap && (
+                          <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">
+                            Gap
+                          </span>
+                        )}
+                      </button>
+                      {isGap && item.hasLog && onDeleteLog && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGapDay(item.date)}
+                          className="pr-1.5 py-1 text-amber-700 hover:text-rose-600 cursor-pointer"
+                          title={`Delete ${item.date} gap`}
+                          aria-label={`Delete ${item.date} gap`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

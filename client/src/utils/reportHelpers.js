@@ -35,11 +35,23 @@ export const calcDayTotal = (entry, mode = 'combined') => {
   return m1 + m2;
 };
 
-// mode: 'combined' | 'm1' | 'm2'
+const getTodayLocalStr = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const getWeekBucket = (dayNum) => {
+  if (dayNum <= 7) return 'Week 1 (1-7)';
+  if (dayNum <= 14) return 'Week 2 (8-14)';
+  if (dayNum <= 21) return 'Week 3 (15-21)';
+  if (dayNum <= 28) return 'Week 4 (22-28)';
+  return 'Week 5 (29-31)';
+};
+
 export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'combined') => {
-  const dates = Object.keys(logs)
-    .filter((date) => date.startsWith(monthKey))
-    .sort();
+  const [year, month] = monthKey.split('-').map(Number);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const todayStr = getTodayLocalStr();
 
   const weeks = {
     'Week 1 (1-7)': { units: 0, days: 0, entries: [] },
@@ -50,26 +62,28 @@ export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'com
   };
 
   let dailyTotalUnits = 0;
+  const allDates = [];
 
-  dates.forEach((date) => {
-    const dayNum = Number(date.split('-')[2]);
-    const dayUnits = calcDayTotal(logs[date], mode);
+  for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
+    const date = `${monthKey}-${String(dayNum).padStart(2, '0')}`;
+    const hasLog = Object.prototype.hasOwnProperty.call(logs || {}, date);
+    if (date > todayStr && !hasLog) continue;
+
+    allDates.push(date);
+    const entry = logs?.[date];
+    const dayUnits = calcDayTotal(entry, mode);
     dailyTotalUnits += dayUnits;
 
-    let weekLabel = 'Week 5 (29-31)';
-    if (dayNum <= 7) weekLabel = 'Week 1 (1-7)';
-    else if (dayNum <= 14) weekLabel = 'Week 2 (8-14)';
-    else if (dayNum <= 21) weekLabel = 'Week 3 (15-21)';
-    else if (dayNum <= 28) weekLabel = 'Week 4 (22-28)';
-
+    const weekLabel = getWeekBucket(dayNum);
     weeks[weekLabel].units += dayUnits;
     if (dayUnits > 0) weeks[weekLabel].days += 1;
 
-    const slice = mode === 'm2' ? logs[date]?.member2 || {} : logs[date] || {};
+    const slice = mode === 'm2' ? entry?.member2 || {} : entry || {};
     weeks[weekLabel].entries.push({
       date,
       day: getDayName(date),
       units: dayUnits,
+      hasLog,
       detail: slice,
       breakdown: {
         breakfast: calcMealUnits(slice.breakfast),
@@ -81,7 +95,7 @@ export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'com
         ),
       },
     });
-  });
+  }
 
   const hasManualUnits =
     mode === 'combined' &&
@@ -107,6 +121,6 @@ export const buildMonthlyReport = (monthKey, logs, monthConfig = {}, mode = 'com
     totalBill,
     isPaid: Boolean(monthConfig.isPaid),
     weeks,
-    allDates: dates,
+    allDates,
   };
 };
