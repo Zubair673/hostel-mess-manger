@@ -1,13 +1,28 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus, Trash2, Clock } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
 import { calcDayTotal, calcMealUnits, calcSingleMemberDay, getDayName } from '../utils/reportHelpers';
 
 const MEALS = [
-  { key: 'breakfast', label: 'Breakfast (ناشتہ)', startMin: 7 * 60 + 30, endMin: 9 * 60 },
-  { key: 'lunch', label: 'Lunch (دوپہر کا کھانا)', startMin: 12 * 60 + 30, endMin: 14 * 60 },
-  { key: 'dinner', label: 'Dinner (رات کا کھانا)', startMin: 18 * 60 + 30, endMin: 20 * 60 },
+  { key: 'breakfast', label: 'Breakfast (ناشتہ)' },
+  { key: 'lunch', label: 'Lunch (دوپہر کا کھانا)' },
+  { key: 'dinner', label: 'Dinner (رات کا کھانا)' },
 ];
+
+const getMealWindow = (dayName, mealKey) => {
+  const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
+  if (mealKey === 'breakfast') {
+    if (isWeekend) return null;
+    return { startMin: 7 * 60 + 30, endMin: 9 * 60, text: '07:30–09:00' };
+  }
+  if (mealKey === 'lunch') {
+    if (dayName === 'Friday' || isWeekend) {
+      return { startMin: 11 * 60 + 30, endMin: 13 * 60, text: '11:30–13:00' };
+    }
+    return { startMin: 12 * 60 + 30, endMin: 14 * 60, text: '12:30–14:00' };
+  }
+  return { startMin: 18 * 60 + 30, endMin: 20 * 60, text: '18:30–20:00' };
+};
 
 const shiftDate = (dateStr, delta) => {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -78,6 +93,18 @@ export default function DailyTracker({
   const [member2Enabled, setMember2Enabled] = useState(() =>
     Boolean(profile?.member2Name?.trim() || entry?.member2)
   );
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const n = new Date();
+    return n.getHours() * 60 + n.getMinutes();
+  });
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const n = new Date();
+      setNowMinutes(n.getHours() * 60 + n.getMinutes());
+    }, 60000);
+    return () => clearInterval(id);
+  }, []);
 
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
@@ -85,7 +112,7 @@ export default function DailyTracker({
   const yesterdayEntry = logs[yesterdayStr];
 
   const isToday = selectedDate === getTodayLocalStr();
-  const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
 
   const hasMember2 = member2Enabled || Boolean(profile?.member2Name?.trim() || entry?.member2);
   const m1Name = profile?.name?.trim() || 'Member 1';
@@ -268,12 +295,14 @@ export default function DailyTracker({
 
       {/* 3 Meals */}
       <div className="space-y-3">
-        {MEALS.map(({ key, label, startMin, endMin }) => {
+        {MEALS.map(({ key, label }) => {
           const mealMenu = menuForDay[key];
           const m = activeSlice?.[key] || {};
           const hazri = Math.min(3, Math.max(1, Number(m.hazri || 1)));
           const hazriText = hazri === 1 ? '1st Hazri' : hazri === 2 ? '2nd Hazri (+10u)' : '3rd Hazri (+20u)';
-          const isNow = isToday && nowMinutes >= startMin && nowMinutes <= endMin;
+          const windowCfg = getMealWindow(dayName, key);
+          const isNow = Boolean(isToday && windowCfg && nowMinutes >= windowCfg.startMin && nowMinutes <= windowCfg.endMin);
+          const cardLabel = key === 'lunch' && isWeekend ? 'Brunch (ناشتہ + دوپہر)' : label;
 
           const query = (m.variant || '').toLowerCase().trim();
           const suggestions = [...dynamicLeftovers, ...ALL_DISHES]
@@ -294,7 +323,12 @@ export default function DailyTracker({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-semibold text-emerald-700 uppercase">{label}</span>
+                    <span className="text-xs font-semibold text-emerald-700 uppercase">{cardLabel}</span>
+                    {windowCfg && (
+                      <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                        {windowCfg.text}
+                      </span>
+                    )}
                     {isNow && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                         <Clock className="w-2.5 h-2.5" />
