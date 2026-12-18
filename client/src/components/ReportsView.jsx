@@ -103,7 +103,6 @@ export default function ReportsView({
   };
 
   const handleDeleteGapDay = (dateStr) => {
-    if (!window.confirm(`Delete gap/entry for ${dateStr}?`)) return;
     onDeleteLog?.(dateStr);
     if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
   };
