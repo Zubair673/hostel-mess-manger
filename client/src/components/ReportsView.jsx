@@ -341,6 +341,11 @@ export default function ReportsView({ logs, monthConfigs, userId = '', profile, 
                       <Calendar className="w-3 h-3 opacity-70" />
                       <span className="font-medium">{item.date.slice(8)}:</span>
                       <span className="font-bold">{item.units}u</span>
+                      {item.units === 0 && (
+                        <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">
+                          Gap
+                        </span>
+                      )}
                     </button>
                   );
                 })}

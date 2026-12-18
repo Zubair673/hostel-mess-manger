@@ -1,18 +1,23 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus, Trash2, Clock } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
 import { calcDayTotal, calcMealUnits, calcSingleMemberDay, getDayName } from '../utils/reportHelpers';
 
 const MEALS = [
-  { key: 'breakfast', label: 'Breakfast (ناشتہ)' },
-  { key: 'lunch', label: 'Lunch (دوپہر کا کھانا)' },
-  { key: 'dinner', label: 'Dinner (رات کا کھانا)' },
+  { key: 'breakfast', label: 'Breakfast (ناشتہ)', startMin: 7 * 60 + 30, endMin: 9 * 60 },
+  { key: 'lunch', label: 'Lunch (دوپہر کا کھانا)', startMin: 12 * 60 + 30, endMin: 14 * 60 },
+  { key: 'dinner', label: 'Dinner (رات کا کھانا)', startMin: 18 * 60 + 30, endMin: 20 * 60 },
 ];
 
 const shiftDate = (dateStr, delta) => {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d + delta);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+};
+
+const getTodayLocalStr = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
 const buildAllDishes = () => {
@@ -78,6 +83,9 @@ export default function DailyTracker({
   const yesterdayStr = shiftDate(selectedDate, -1);
   const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
   const yesterdayEntry = logs[yesterdayStr];
+
+  const isToday = selectedDate === getTodayLocalStr();
+  const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
 
   const hasMember2 = member2Enabled || Boolean(profile?.member2Name?.trim() || entry?.member2);
   const m1Name = profile?.name?.trim() || 'Member 1';
@@ -158,9 +166,7 @@ export default function DailyTracker({
 
   const handleRemoveMember2 = () => {
     const label = profile?.member2Name?.trim() || 'Member 2';
-    if (!window.confirm(`Remove "${label}" from this account? (Saved meal logs remain intact.)`)) {
-      return;
-    }
+    if (!window.confirm(`Remove "${label}" from this account? (Saved meal logs remain intact.)`)) return;
     setMember2Enabled(false);
     setSelectedMember('m1');
     onUpdateProfile?.({ member2Name: '' });
@@ -218,9 +224,7 @@ export default function DailyTracker({
                   type="button"
                   onClick={() => setSelectedMember('m1')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    currentKey === 'm1'
-                      ? 'bg-emerald-700 text-white border-emerald-700'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    currentKey === 'm1' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   <span className="truncate">{m1Name}</span>
@@ -230,9 +234,7 @@ export default function DailyTracker({
                   type="button"
                   onClick={() => setSelectedMember('m2')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    currentKey === 'm2'
-                      ? 'bg-emerald-700 text-white border-emerald-700'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    currentKey === 'm2' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   <span className="truncate">{m2Name}</span>
@@ -266,11 +268,12 @@ export default function DailyTracker({
 
       {/* 3 Meals */}
       <div className="space-y-3">
-        {MEALS.map(({ key, label }) => {
+        {MEALS.map(({ key, label, startMin, endMin }) => {
           const mealMenu = menuForDay[key];
           const m = activeSlice?.[key] || {};
           const hazri = Math.min(3, Math.max(1, Number(m.hazri || 1)));
           const hazriText = hazri === 1 ? '1st Hazri' : hazri === 2 ? '2nd Hazri (+10u)' : '3rd Hazri (+20u)';
+          const isNow = isToday && nowMinutes >= startMin && nowMinutes <= endMin;
 
           const query = (m.variant || '').toLowerCase().trim();
           const suggestions = [...dynamicLeftovers, ...ALL_DISHES]
@@ -278,10 +281,27 @@ export default function DailyTracker({
             .slice(0, 7);
 
           return (
-            <div key={key} className={`bg-white rounded-2xl border p-4 transition ${m.enabled ? 'border-emerald-300 shadow-xs' : 'border-slate-200'}`}>
+            <div
+              key={key}
+              className={`bg-white rounded-2xl border p-4 transition ${
+                isNow
+                  ? 'border-emerald-500 ring-1 ring-emerald-400/70 shadow-xs'
+                  : m.enabled
+                  ? 'border-emerald-300 shadow-xs'
+                  : 'border-slate-200'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold text-emerald-700 uppercase">{label}</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-semibold text-emerald-700 uppercase">{label}</span>
+                    {isNow && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        <Clock className="w-2.5 h-2.5" />
+                        <span>Now</span>
+                      </span>
+                    )}
+                  </div>
                   <h3 className="text-base font-bold text-slate-800 mt-0.5">{mealMenu.name}</h3>
                   {mealMenu.isOff && <span className="inline-block mt-1 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md font-medium">Naagha (Off) — Default 0</span>}
                   {mealMenu.isSurprise && <span className="inline-block mt-1 text-xs bg-purple-100 text-purple-800 px-2 py-0.5 rounded-md font-medium">Surprise — Units enter karein</span>}
