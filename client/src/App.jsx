@@ -3,7 +3,7 @@ import axios from 'axios';
 import { CalendarDays, BarChart3, BookOpen, Cloud, CloudOff, UserCheck } from 'lucide-react';
 import { WEEKLY_MENU } from './data/messMenu';
 import { getDayName } from './utils/reportHelpers';
-import { readQueue, enqueueSyncOp, flushSyncQueue, syncOrQueue } from './utils/syncQueue';
+import { readQueue, flushSyncQueue, syncOrQueue } from './utils/syncQueue';
 import DailyTracker from './components/DailyTracker';
 import ReportsView from './components/ReportsView';
 import MenuModal from './components/MenuModal';
@@ -171,16 +171,24 @@ export default function App() {
     });
   };
 
-  const deleteDayLog = (dateStr) => {
+  const deleteDayLog = async (dateStr) => {
     setLogs((prev) => {
       const next = { ...prev };
       delete next[dateStr];
+      if (userId) {
+        localStorage.setItem(scopedKey('hostel_mess_logs_v1', userId), JSON.stringify(next));
+      }
       return next;
     });
-    dispatchSync(
-      () => axios.delete(`${API_BASE}/logs/${dateStr}`, authHeaders),
-      { type: 'deleteLog', date: dateStr }
-    );
+
+    try {
+      await dispatchSync(
+        () => axios.delete(`${API_BASE}/logs/${dateStr}`, authHeaders),
+        { type: 'deleteLog', date: dateStr }
+      );
+    } catch (err) {
+      console.error('Delete log failed:', err);
+    }
   };
 
   const updateMonthConfig = (monthKey, patch) => {
