@@ -33,6 +33,8 @@ export default function ReportsView({
   monthConfigs,
   userId = '',
   profile,
+  activeMember = 'm1',
+  onMemberChange,
   onUpdateProfile,
   onUpdateMonthConfig,
   onDeleteMonthConfig,
@@ -47,10 +49,32 @@ export default function ReportsView({
 
   const dismissedKey = `hostel_mess_dismissed_gaps_v1_${normalizedUid}`;
   const [dismissedDates, setDismissedDates] = useState([]);
+  const [member2Enabled, setMember2Enabled] = useState(false);
+
+  const hasMember2 =
+    member2Enabled ||
+    activeMember === 'm2' ||
+    Boolean(
+      member2Name.trim() ||
+        profile?.member2Hostel?.trim() ||
+        profile?.member2Room?.trim() ||
+        Object.values(logs || {}).some((entry) => entry?.member2)
+    );
+
+  const [billMode, setBillMode] = useState(() => (activeMember === 'm2' ? 'm2' : 'combined'));
+
+  // Sync ReportsView mode whenever activeMember changes from DailyTracker
+  useEffect(() => {
+    if (activeMember === 'm2') {
+      setBillMode('m2');
+    } else if (billMode === 'm2') {
+      setBillMode('m1');
+    }
+  }, [activeMember]);
 
   useEffect(() => {
     setSelectedDayEntry(null);
-    setBillMode('combined');
+    setMember2Enabled(false);
     try {
       const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
       setDismissedDates(Array.isArray(parsed) ? parsed : []);
@@ -66,18 +90,6 @@ export default function ReportsView({
     } catch {}
   };
 
-  const hasMember2 = useMemo(
-    () =>
-      Boolean(
-        member2Name.trim() ||
-          profile?.member2Hostel?.trim() ||
-          profile?.member2Room?.trim() ||
-          Object.values(logs || {}).some((entry) => entry?.member2)
-      ),
-    [member2Name, profile?.member2Hostel, profile?.member2Room, logs]
-  );
-
-  const [billMode, setBillMode] = useState('combined');
   const activeMode = hasMember2 ? billMode : 'combined';
   const isM2View = activeMode === 'm2';
 
@@ -110,6 +122,14 @@ export default function ReportsView({
   );
 
   const monthDismissedCount = useMemo(() => dismissedDates.filter((d) => d.startsWith(`${activeMonth}-`)).length, [dismissedDates, activeMonth]);
+
+  const handleSelectBillMode = (mode) => {
+    setBillMode(mode);
+    setSelectedDayEntry(null);
+    if (mode === 'm1' || mode === 'm2') {
+      onMemberChange?.(mode);
+    }
+  };
 
   const handleAddMonth = (e) => {
     e.preventDefault();
@@ -196,8 +216,9 @@ export default function ReportsView({
             <button
               type="button"
               onClick={() => {
+                setMember2Enabled(true);
                 onUpdateProfile?.({ member2Name: 'Member 2', member2Hostel: '', member2Room: '' });
-                setBillMode('m2');
+                handleSelectBillMode('m2');
               }}
               className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
             >
@@ -273,7 +294,7 @@ export default function ReportsView({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => { setBillMode(item.id); setSelectedDayEntry(null); }}
+                onClick={() => handleSelectBillMode(item.id)}
                 className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                   activeMode === item.id ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
                 }`}

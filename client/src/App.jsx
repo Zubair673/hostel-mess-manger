@@ -54,6 +54,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('daily');
   const [selectedDate, setSelectedDate] = useState(getTodayStr);
+  const [activeMember, setActiveMember] = useState('m1');
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [syncStatus, setSyncStatus] = useState('syncing');
   const [pendingCount, setPendingCount] = useState(() => readQueue(localStorage.getItem(USER_ID_KEY) || '').length);
@@ -82,6 +83,7 @@ export default function App() {
   // Load scoped local cache whenever userId changes
   useEffect(() => {
     if (!userId) return;
+    setActiveMember('m1');
     setLogs(readJson(scopedKey('hostel_mess_logs_v1', userId), {}));
     setMonthConfigs(readJson(scopedKey('hostel_mess_months_v1', userId), {}));
     setProfile(readJson(scopedKey('hostel_mess_profile_v1', userId), emptyProfile(userId, nameInput)));
@@ -145,9 +147,9 @@ export default function App() {
     setShowIdModal(false);
 
     if (!isSameUser) {
-      // Nayi ID ke liye purani state bilkul clear karein
       clearTimeout(saveTimerRef.current);
       const cachedProfile = readJson(scopedKey('hostel_mess_profile_v1', cleaned), null);
+      setActiveMember('m1');
       setLogs(readJson(scopedKey('hostel_mess_logs_v1', cleaned), {}));
       setMonthConfigs(readJson(scopedKey('hostel_mess_months_v1', cleaned), {}));
       setProfile(
@@ -293,6 +295,8 @@ export default function App() {
             entry={currentEntry}
             logs={logs}
             profile={activeProfile}
+            activeMember={activeMember}
+            onMemberChange={setActiveMember}
             onUpdateProfile={updateProfile}
             onChangeEntry={updateDayEntry}
           />
@@ -302,6 +306,8 @@ export default function App() {
             monthConfigs={monthConfigs}
             userId={userId}
             profile={activeProfile}
+            activeMember={activeMember}
+            onMemberChange={setActiveMember}
             onUpdateProfile={updateProfile}
             onUpdateMonthConfig={updateMonthConfig}
             onDeleteMonthConfig={deleteMonthConfig}
