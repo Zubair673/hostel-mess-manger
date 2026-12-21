@@ -67,8 +67,14 @@ export default function ReportsView({
   };
 
   const hasMember2 = useMemo(
-    () => Boolean(member2Name.trim() || profile?.member2Room?.trim() || Object.values(logs || {}).some((entry) => entry?.member2)),
-    [member2Name, profile?.member2Room, logs]
+    () =>
+      Boolean(
+        member2Name.trim() ||
+          profile?.member2Hostel?.trim() ||
+          profile?.member2Room?.trim() ||
+          Object.values(logs || {}).some((entry) => entry?.member2)
+      ),
+    [member2Name, profile?.member2Hostel, profile?.member2Room, logs]
   );
 
   const [billMode, setBillMode] = useState('combined');
@@ -76,7 +82,7 @@ export default function ReportsView({
   const isM2View = activeMode === 'm2';
 
   const activeName = isM2View ? (profile?.member2Name || '') : (profile?.name || '');
-  const activeHostel = isM2View ? (profile?.member2Hostel || profile?.hostel || '') : (profile?.hostel || '');
+  const activeHostel = isM2View ? (profile?.member2Hostel || '') : (profile?.hostel || '');
   const activeRoom = isM2View ? (profile?.member2Room || '') : (profile?.room || '');
 
   const billHeader = [activeHostel, activeName, resolvedId ? `ID: ${resolvedId}` : '', activeRoom].filter(Boolean).join(' • ');
@@ -138,8 +144,21 @@ export default function ReportsView({
     persistDismissed(dismissedDates.filter((d) => !d.startsWith(`${activeMonth}-`)));
   };
 
-  const billLabel = activeMode === 'm1' ? `${resolvedName || 'Member 1'} Bill` : activeMode === 'm2' ? `${member2Name || 'Member 2'} Bill` : hasMember2 ? 'Combined Bill' : '';
-  const receiptProfile = { ...profile, userId: resolvedId, name: activeName, hostel: activeHostel, room: activeRoom };
+  const billLabel =
+    activeMode === 'm1'
+      ? `${resolvedName || 'Member 1'} Bill`
+      : activeMode === 'm2'
+      ? `${member2Name || 'Member 2'} Bill`
+      : hasMember2
+      ? 'Combined Bill'
+      : '';
+
+  const receiptProfile = {
+    userId: resolvedId,
+    name: activeName,
+    hostel: activeHostel,
+    room: activeRoom,
+  };
 
   const handleCopyBill = async () => {
     try {
@@ -169,12 +188,17 @@ export default function ReportsView({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <User className="w-4 h-4 text-emerald-700" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">{isM2View ? `${member2Name || 'Member 2'} Label` : 'Student & Room Label'}</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              {isM2View ? `${member2Name || 'Member 2'} Label` : 'Student & Room Label'}
+            </h3>
           </div>
           {!hasMember2 && (
             <button
               type="button"
-              onClick={() => { onUpdateProfile?.({ member2Name: 'Member 2' }); setBillMode('m2'); }}
+              onClick={() => {
+                onUpdateProfile?.({ member2Name: 'Member 2', member2Hostel: '', member2Room: '' });
+                setBillMode('m2');
+              }}
               className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
             >
               + Add Member
