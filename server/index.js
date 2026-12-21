@@ -27,18 +27,22 @@ const emptyProfile = {
 app.get('/api/sync', async (req, res) => {
   try {
     const userId = getUserId(req);
+    const rawHeader = String(req.headers['x-user-id'] || req.query.userId || '').trim();
+    const idCandidates = Array.from(new Set([userId, rawHeader].filter(Boolean)));
+
     const [dayDocs, monthDocs, profileDoc] = await Promise.all([
-      DayLog.find({ userId }).lean(),
-      MonthConfig.find({ userId }).lean(),
-      Profile.findOne({ userId }).lean(),
+      DayLog.find({ userId: { $in: idCandidates } }).lean(),
+      MonthConfig.find({ userId: { $in: idCandidates } }).lean(),
+      Profile.findOne({ userId: { $in: idCandidates } }).lean(),
     ]);
 
     const logs = {};
     dayDocs.forEach((doc) => {
+      if (!doc?.date) return;
       logs[doc.date] = {
-        breakfast: doc.breakfast,
-        lunch: doc.lunch,
-        dinner: doc.dinner,
+        breakfast: doc.breakfast || {},
+        lunch: doc.lunch || {},
+        dinner: doc.dinner || {},
         extras: doc.extras || {},
         note: doc.note || '',
         ...(doc.member2 ? { member2: doc.member2 } : {}),
@@ -47,6 +51,7 @@ app.get('/api/sync', async (req, res) => {
 
     const monthConfigs = {};
     monthDocs.forEach((doc) => {
+      if (!doc?.monthKey) return;
       monthConfigs[doc.monthKey] = {
         rate: doc.rate,
         fixedCharges: doc.fixedCharges,
@@ -59,7 +64,7 @@ app.get('/api/sync', async (req, res) => {
       userId,
       logs,
       monthConfigs,
-      profile: profileDoc ? { ...emptyProfile, ...profileDoc } : emptyProfile,
+      profile: profileDoc ? { ...emptyProfile, ...profileDoc, userId } : emptyProfile,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

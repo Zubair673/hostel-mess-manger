@@ -57,13 +57,11 @@ export default function ReportsView({
     Boolean(
       member2Name.trim() ||
         profile?.member2Hostel?.trim() ||
-        profile?.member2Room?.trim() ||
-        Object.values(logs || {}).some((entry) => entry?.member2)
+        profile?.member2Room?.trim()
     );
 
   const [billMode, setBillMode] = useState(() => (activeMember === 'm2' ? 'm2' : 'combined'));
 
-  // Sync billMode cleanly whenever activeMember changes from DailyTracker
   useEffect(() => {
     setBillMode(activeMember === 'm2' ? 'm2' : 'combined');
   }, [activeMember]);
