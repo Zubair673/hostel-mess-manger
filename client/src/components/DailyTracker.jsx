@@ -85,13 +85,14 @@ export default function DailyTracker({
   entry,
   logs = {},
   profile,
+  activeMember = 'm1',
+  onMemberChange,
   onUpdateProfile,
   onChangeEntry,
 }) {
   const [focusedMeal, setFocusedMeal] = useState(null);
-  const [selectedMember, setSelectedMember] = useState('m1');
   const [member2Enabled, setMember2Enabled] = useState(() =>
-    Boolean(profile?.member2Name?.trim() || entry?.member2)
+    Boolean(profile?.member2Name?.trim() || profile?.member2Hostel?.trim() || profile?.member2Room?.trim() || entry?.member2)
   );
   const [nowMinutes, setNowMinutes] = useState(() => {
     const n = new Date();
@@ -106,6 +107,12 @@ export default function DailyTracker({
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (profile?.member2Name?.trim() || profile?.member2Hostel?.trim() || profile?.member2Room?.trim() || entry?.member2) {
+      setMember2Enabled(true);
+    }
+  }, [profile?.member2Name, profile?.member2Hostel, profile?.member2Room, entry?.member2]);
+
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
   const yesterdayStr = shiftDate(selectedDate, -1);
   const yesterdayMenu = WEEKLY_MENU[getDayName(yesterdayStr)] || WEEKLY_MENU.Sunday;
@@ -114,11 +121,14 @@ export default function DailyTracker({
   const isToday = selectedDate === getTodayLocalStr();
   const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
 
-  const hasMember2 = member2Enabled || Boolean(profile?.member2Name?.trim() || entry?.member2);
+  const hasMember2 =
+    member2Enabled ||
+    activeMember === 'm2' ||
+    Boolean(profile?.member2Name?.trim() || profile?.member2Hostel?.trim() || profile?.member2Room?.trim() || entry?.member2);
   const m1Name = profile?.name?.trim() || 'Member 1';
   const m2Name = profile?.member2Name?.trim() || 'Member 2';
 
-  const currentKey = hasMember2 && selectedMember === 'm2' ? 'm2' : 'm1';
+  const currentKey = hasMember2 && activeMember === 'm2' ? 'm2' : 'm1';
   const activeSlice = currentKey === 'm2' ? entry?.member2 || emptyMemberSlice(menuForDay) : entry;
 
   const m1Units = calcSingleMemberDay(entry);
@@ -187,7 +197,7 @@ export default function DailyTracker({
 
   const handleAddMember = () => {
     setMember2Enabled(true);
-    setSelectedMember('m2');
+    onMemberChange?.('m2');
     onUpdateProfile?.({ member2Name: profile?.member2Name?.trim() || 'Member 2' });
   };
 
@@ -195,8 +205,8 @@ export default function DailyTracker({
     const label = profile?.member2Name?.trim() || 'Member 2';
     if (!window.confirm(`Remove "${label}" from this account? (Saved meal logs remain intact.)`)) return;
     setMember2Enabled(false);
-    setSelectedMember('m1');
-    onUpdateProfile?.({ member2Name: '' });
+    onMemberChange?.('m1');
+    onUpdateProfile?.({ member2Name: '', member2Hostel: '', member2Room: '' });
   };
 
   return (
@@ -249,7 +259,7 @@ export default function DailyTracker({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedMember('m1')}
+                  onClick={() => onMemberChange?.('m1')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
                     currentKey === 'm1' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
@@ -259,7 +269,7 @@ export default function DailyTracker({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedMember('m2')}
+                  onClick={() => onMemberChange?.('m2')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
                     currentKey === 'm2' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}

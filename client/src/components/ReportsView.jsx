@@ -63,13 +63,9 @@ export default function ReportsView({
 
   const [billMode, setBillMode] = useState(() => (activeMember === 'm2' ? 'm2' : 'combined'));
 
-  // Sync ReportsView mode whenever activeMember changes from DailyTracker
+  // Sync billMode cleanly whenever activeMember changes from DailyTracker
   useEffect(() => {
-    if (activeMember === 'm2') {
-      setBillMode('m2');
-    } else if (billMode === 'm2') {
-      setBillMode('m1');
-    }
+    setBillMode(activeMember === 'm2' ? 'm2' : 'combined');
   }, [activeMember]);
 
   useEffect(() => {
