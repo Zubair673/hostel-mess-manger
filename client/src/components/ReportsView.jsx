@@ -40,23 +40,17 @@ export default function ReportsView({
   onSelectDate,
 }) {
   const currentMonth = getCurrentMonthKey();
+  const normalizedUid = (userId || 'guest').trim().toLowerCase();
   const resolvedId = (profile?.userId || userId || '').toUpperCase();
   const resolvedName = profile?.name || '';
   const member2Name = profile?.member2Name || '';
-  const resolvedHostel = profile?.hostel || '';
-  const resolvedRoom = profile?.room || '';
 
-  const dismissedKey = `hostel_mess_dismissed_gaps_v1_${(userId || 'guest').toLowerCase()}`;
-  const [dismissedDates, setDismissedDates] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const dismissedKey = `hostel_mess_dismissed_gaps_v1_${normalizedUid}`;
+  const [dismissedDates, setDismissedDates] = useState([]);
 
   useEffect(() => {
+    setSelectedDayEntry(null);
+    setBillMode('combined');
     try {
       const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
       setDismissedDates(Array.isArray(parsed) ? parsed : []);
@@ -73,14 +67,19 @@ export default function ReportsView({
   };
 
   const hasMember2 = useMemo(
-    () => Boolean(member2Name.trim() || Object.values(logs || {}).some((entry) => entry?.member2)),
-    [member2Name, logs]
+    () => Boolean(member2Name.trim() || profile?.member2Room?.trim() || Object.values(logs || {}).some((entry) => entry?.member2)),
+    [member2Name, profile?.member2Room, logs]
   );
 
   const [billMode, setBillMode] = useState('combined');
   const activeMode = hasMember2 ? billMode : 'combined';
+  const isM2View = activeMode === 'm2';
 
-  const billHeader = [resolvedHostel, resolvedName, resolvedId ? `ID: ${resolvedId}` : '', resolvedRoom].filter(Boolean).join(' • ');
+  const activeName = isM2View ? (profile?.member2Name || '') : (profile?.name || '');
+  const activeHostel = isM2View ? (profile?.member2Hostel || profile?.hostel || '') : (profile?.hostel || '');
+  const activeRoom = isM2View ? (profile?.member2Room || '') : (profile?.room || '');
+
+  const billHeader = [activeHostel, activeName, resolvedId ? `ID: ${resolvedId}` : '', activeRoom].filter(Boolean).join(' • ');
 
   const availableMonths = useMemo(() => {
     const set = new Set([currentMonth, ...Object.keys(logs || {}).map((d) => d.slice(0, 7)), ...Object.keys(monthConfigs || {})]);
@@ -95,39 +94,22 @@ export default function ReportsView({
   const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : currentMonth;
   const config = monthConfigs?.[activeMonth] || { rate: '', fixedCharges: '', manualUnits: '', isPaid: false };
 
-  const report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates),
-    [activeMonth, logs, config, activeMode, dismissedDates]
-  );
-  const m1Report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates),
-    [activeMonth, logs, config, dismissedDates]
-  );
-  const m2Report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm2', dismissedDates),
-    [activeMonth, logs, config, dismissedDates]
-  );
+  const report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates), [activeMonth, logs, config, activeMode, dismissedDates]);
+  const m1Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates), [activeMonth, logs, config, dismissedDates]);
+  const m2Report = useMemo(() => buildMonthlyReport(activeMonth, logs || {}, config, 'm2', dismissedDates), [activeMonth, logs, config, dismissedDates]);
 
   const otherMonths = useMemo(
-    () =>
-      availableMonths
-        .filter((m) => m !== activeMonth)
-        .map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode, dismissedDates)),
+    () => availableMonths.filter((m) => m !== activeMonth).map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode, dismissedDates)),
     [availableMonths, activeMonth, logs, monthConfigs, activeMode, dismissedDates]
   );
 
-  const monthDismissedCount = useMemo(
-    () => dismissedDates.filter((d) => d.startsWith(`${activeMonth}-`)).length,
-    [dismissedDates, activeMonth]
-  );
+  const monthDismissedCount = useMemo(() => dismissedDates.filter((d) => d.startsWith(`${activeMonth}-`)).length, [dismissedDates, activeMonth]);
 
   const handleAddMonth = (e) => {
     e.preventDefault();
     const trimmed = newMonthInput.trim();
     if (!/^\d{4}-\d{2}$/.test(trimmed)) return;
-    if (!monthConfigs?.[trimmed]) {
-      onUpdateMonthConfig(trimmed, { rate: '', fixedCharges: '', manualUnits: '', isPaid: false });
-    }
+    if (!monthConfigs?.[trimmed]) onUpdateMonthConfig(trimmed, { rate: '', fixedCharges: '', manualUnits: '', isPaid: false });
     setSelectedMonth(trimmed);
     setSelectedDayEntry(null);
     setNewMonthInput('');
@@ -147,8 +129,7 @@ export default function ReportsView({
 
   const handleDeleteGapDay = (e, dateStr) => {
     e.stopPropagation();
-    const next = Array.from(new Set([...dismissedDates, dateStr]));
-    persistDismissed(next);
+    persistDismissed(Array.from(new Set([...dismissedDates, dateStr])));
     onDeleteLog?.(dateStr);
     if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
   };
@@ -157,16 +138,8 @@ export default function ReportsView({
     persistDismissed(dismissedDates.filter((d) => !d.startsWith(`${activeMonth}-`)));
   };
 
-  const billLabel =
-    activeMode === 'm1'
-      ? `${resolvedName || 'Member 1'} Bill`
-      : activeMode === 'm2'
-      ? `${member2Name || 'Member 2'} Bill`
-      : hasMember2
-      ? 'Combined Bill'
-      : '';
-
-  const receiptProfile = { ...profile, userId: resolvedId, name: resolvedName, hostel: resolvedHostel, room: resolvedRoom };
+  const billLabel = activeMode === 'm1' ? `${resolvedName || 'Member 1'} Bill` : activeMode === 'm2' ? `${member2Name || 'Member 2'} Bill` : hasMember2 ? 'Combined Bill' : '';
+  const receiptProfile = { ...profile, userId: resolvedId, name: activeName, hostel: activeHostel, room: activeRoom };
 
   const handleCopyBill = async () => {
     try {
@@ -193,17 +166,43 @@ export default function ReportsView({
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3 print:hidden">
-        <div className="flex items-center gap-2">
-          <User className="w-4 h-4 text-emerald-700" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">Student & Room Label</h3>
-        </div>
-        <div className={`grid grid-cols-1 ${hasMember2 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
-          <input type="text" placeholder="Member 1 Name" value={profile?.name || ''} onChange={(e) => onUpdateProfile?.({ name: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
-          {hasMember2 && (
-            <input type="text" placeholder="Member 2 Name" value={profile?.member2Name || ''} onChange={(e) => onUpdateProfile?.({ member2Name: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <User className="w-4 h-4 text-emerald-700" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">{isM2View ? `${member2Name || 'Member 2'} Label` : 'Student & Room Label'}</h3>
+          </div>
+          {!hasMember2 && (
+            <button
+              type="button"
+              onClick={() => { onUpdateProfile?.({ member2Name: 'Member 2' }); setBillMode('m2'); }}
+              className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+            >
+              + Add Member
+            </button>
           )}
-          <input type="text" placeholder="Hostel Name / No" value={profile?.hostel || ''} onChange={(e) => onUpdateProfile?.({ hostel: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
-          <input type="text" placeholder="Room / Seat (e.g. Room 63-A)" value={profile?.room || ''} onChange={(e) => onUpdateProfile?.({ room: e.target.value })} className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input
+            type="text"
+            placeholder={isM2View ? 'Member 2 Name' : 'Member 1 Name'}
+            value={isM2View ? (profile?.member2Name || '') : (profile?.name || '')}
+            onChange={(e) => onUpdateProfile?.(isM2View ? { member2Name: e.target.value } : { name: e.target.value })}
+            className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold"
+          />
+          <input
+            type="text"
+            placeholder={isM2View ? 'Member 2 Hostel' : 'Hostel Name / No'}
+            value={isM2View ? (profile?.member2Hostel || '') : (profile?.hostel || '')}
+            onChange={(e) => onUpdateProfile?.(isM2View ? { member2Hostel: e.target.value } : { hostel: e.target.value })}
+            className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold"
+          />
+          <input
+            type="text"
+            placeholder={isM2View ? 'Member 2 Room / Seat' : 'Room / Seat (e.g. Room 63-A)'}
+            value={isM2View ? (profile?.member2Room || '') : (profile?.room || '')}
+            onChange={(e) => onUpdateProfile?.(isM2View ? { member2Room: e.target.value } : { room: e.target.value })}
+            className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold"
+          />
         </div>
       </div>
 
@@ -274,12 +273,10 @@ export default function ReportsView({
             </div>
             <input type="number" min="0" disabled={activeMode !== 'combined'} placeholder={`Auto (${report.dailyTotalUnits}u)`} value={activeMode === 'combined' ? (config.manualUnits ?? '') : ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { manualUnits: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold disabled:bg-slate-50 disabled:text-slate-400" />
           </div>
-
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Per Unit Price (Rs.)</label>
             <input type="number" step="0.01" min="0" placeholder="e.g. 2.5" value={config.rate ?? ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { rate: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold" />
           </div>
-
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Extra / Fixed Charges (Rs.)</label>
             <input type="number" min="0" placeholder="0" value={config.fixedCharges ?? ''} onChange={(e) => onUpdateMonthConfig(activeMonth, { fixedCharges: e.target.value })} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold" />
@@ -377,11 +374,7 @@ export default function ReportsView({
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-bold text-slate-700">Weekly Breakdown ({activeMonth})</h3>
           {monthDismissedCount > 0 && (
-            <button
-              type="button"
-              onClick={handleRestoreMonthGaps}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
-            >
+            <button type="button" onClick={handleRestoreMonthGaps} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Restore {monthDismissedCount} hidden gap{monthDismissedCount === 1 ? '' : 's'}</span>
             </button>
@@ -405,35 +398,17 @@ export default function ReportsView({
                     <div
                       key={item.date}
                       className={`inline-flex items-center gap-1 text-xs rounded-lg border transition ${
-                        active
-                          ? 'bg-emerald-700 text-white border-emerald-700 font-semibold'
-                          : isGap
-                          ? 'bg-amber-50/70 text-slate-700 border-amber-200 hover:bg-amber-50'
-                          : 'bg-slate-100 text-slate-800 border-transparent hover:bg-emerald-50 hover:text-emerald-800'
+                        active ? 'bg-emerald-700 text-white border-emerald-700 font-semibold' : isGap ? 'bg-amber-50/70 text-slate-700 border-amber-200 hover:bg-amber-50' : 'bg-slate-100 text-slate-800 border-transparent hover:bg-emerald-50 hover:text-emerald-800'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDayEntry(active ? null : item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer"
-                      >
+                      <button type="button" onClick={() => setSelectedDayEntry(active ? null : item)} className="inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer">
                         <Calendar className="w-3 h-3 opacity-70" />
                         <span className="font-medium">{item.date.slice(8)}:</span>
                         <span className="font-bold">{item.units}u</span>
-                        {isGap && (
-                          <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">
-                            Gap
-                          </span>
-                        )}
+                        {isGap && <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">Gap</span>}
                       </button>
                       {isGap && onDeleteLog && (
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteGapDay(e, item.date)}
-                          className="pr-1.5 py-1 text-amber-700 hover:text-rose-600 cursor-pointer"
-                          title={`Delete ${item.date} gap`}
-                          aria-label={`Delete ${item.date} gap`}
-                        >
+                        <button type="button" onClick={(e) => handleDeleteGapDay(e, item.date)} className="pr-1.5 py-1 text-amber-700 hover:text-rose-600 cursor-pointer" title={`Delete ${item.date} gap`} aria-label={`Delete ${item.date} gap`}>
                           <X className="w-3 h-3" />
                         </button>
                       )}

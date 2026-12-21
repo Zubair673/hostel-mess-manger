@@ -12,6 +12,16 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const USER_ID_KEY = 'hostel_mess_user_id_v1';
 const scopedKey = (base, uid) => `${base}_${uid || 'guest'}`;
 
+const emptyProfile = (uid = '', name = '') => ({
+  userId: uid.toUpperCase(),
+  name: name || uid.toUpperCase(),
+  member2Name: '',
+  member2Hostel: '',
+  member2Room: '',
+  hostel: '',
+  room: '',
+});
+
 const getTodayStr = () => {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
@@ -50,7 +60,7 @@ export default function App() {
 
   const [logs, setLogs] = useState({});
   const [monthConfigs, setMonthConfigs] = useState({});
-  const [profile, setProfile] = useState({ name: '', member2Name: '', hostel: '', room: '' });
+  const [profile, setProfile] = useState(() => emptyProfile());
 
   const saveTimerRef = useRef(null);
   const flushingRef = useRef(false);
@@ -69,22 +79,16 @@ export default function App() {
     [userId]
   );
 
+  // Load scoped local cache whenever userId changes
   useEffect(() => {
     if (!userId) return;
     setLogs(readJson(scopedKey('hostel_mess_logs_v1', userId), {}));
     setMonthConfigs(readJson(scopedKey('hostel_mess_months_v1', userId), {}));
-    setProfile(
-      readJson(scopedKey('hostel_mess_profile_v1', userId), {
-        userId: userId.toUpperCase(),
-        name: nameInput || userId.toUpperCase(),
-        member2Name: '',
-        hostel: '',
-        room: '',
-      })
-    );
+    setProfile(readJson(scopedKey('hostel_mess_profile_v1', userId), emptyProfile(userId, nameInput)));
     setPendingCount(readQueue(userId).length);
   }, [userId]);
 
+  // Sync from backend for the active userId
   useEffect(() => {
     if (!userId) return;
     let mounted = true;
@@ -95,9 +99,9 @@ export default function App() {
       .then(({ data }) => {
         if (!mounted) return;
         if (readQueue(userId).length === 0) {
-          if (data.logs && Object.keys(data.logs).length > 0) setLogs(data.logs);
-          if (data.monthConfigs && Object.keys(data.monthConfigs).length > 0) setMonthConfigs(data.monthConfigs);
-          if (data.profile?.name) setProfile((prev) => ({ ...prev, ...data.profile, userId: userId.toUpperCase() }));
+          setLogs(data.logs || {});
+          setMonthConfigs(data.monthConfigs || {});
+          setProfile({ ...emptyProfile(userId), ...(data.profile || {}), userId: userId.toUpperCase() });
           setSyncStatus('synced');
         } else {
           runFlush();
@@ -135,20 +139,28 @@ export default function App() {
     e.preventDefault();
     const cleaned = idInput.trim().toLowerCase().replace(/\s+/g, '-');
     if (!cleaned) return;
+    const isSameUser = cleaned === userId;
+
     localStorage.setItem(USER_ID_KEY, cleaned);
-    setUserId(cleaned);
     setShowIdModal(false);
 
-    const nextProfile = {
-      ...profile,
-      userId: cleaned.toUpperCase(),
-      name: nameInput.trim() || profile.name || cleaned.toUpperCase(),
-      hostel: profile.hostel || '',
-      room: profile.room || '',
-    };
-    setProfile(nextProfile);
-    localStorage.setItem(scopedKey('hostel_mess_profile_v1', cleaned), JSON.stringify(nextProfile));
-    axios.put(`${API_BASE}/profile`, nextProfile, { headers: { 'x-user-id': cleaned } }).catch(() => {});
+    if (!isSameUser) {
+      // Nayi ID ke liye purani state bilkul clear karein
+      clearTimeout(saveTimerRef.current);
+      const cachedProfile = readJson(scopedKey('hostel_mess_profile_v1', cleaned), null);
+      setLogs(readJson(scopedKey('hostel_mess_logs_v1', cleaned), {}));
+      setMonthConfigs(readJson(scopedKey('hostel_mess_months_v1', cleaned), {}));
+      setProfile(
+        cachedProfile
+          ? { ...emptyProfile(cleaned), ...cachedProfile, name: nameInput.trim() || cachedProfile.name }
+          : emptyProfile(cleaned, nameInput.trim())
+      );
+      setUserId(cleaned);
+    } else if (nameInput.trim()) {
+      const updated = { ...profile, userId: cleaned.toUpperCase(), name: nameInput.trim() };
+      setProfile(updated);
+      axios.put(`${API_BASE}/profile`, updated, { headers: { 'x-user-id': cleaned } }).catch(() => {});
+    }
   };
 
   const authHeaders = { headers: { 'x-user-id': userId } };
@@ -226,12 +238,10 @@ export default function App() {
   };
 
   const activeProfile = {
+    ...emptyProfile(userId),
     ...profile,
     userId: (userId || '').toUpperCase(),
     name: profile.name || (userId || '').toUpperCase(),
-    member2Name: profile.member2Name || '',
-    hostel: profile.hostel || '',
-    room: profile.room || '',
   };
 
   return (

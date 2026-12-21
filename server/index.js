@@ -15,11 +15,18 @@ const getUserId = (req) => {
   return String(raw).trim().toLowerCase().replace(/\s+/g, '-') || 'default';
 };
 
-// 1. Get all data (Logs, MonthConfigs, Profile) for the given x-user-id
+const emptyProfile = {
+  name: '',
+  hostel: '',
+  room: '',
+  member2Name: '',
+  member2Hostel: '',
+  member2Room: '',
+};
+
 app.get('/api/sync', async (req, res) => {
   try {
     const userId = getUserId(req);
-
     const [dayDocs, monthDocs, profileDoc] = await Promise.all([
       DayLog.find({ userId }).lean(),
       MonthConfig.find({ userId }).lean(),
@@ -34,6 +41,7 @@ app.get('/api/sync', async (req, res) => {
         dinner: doc.dinner,
         extras: doc.extras || {},
         note: doc.note || '',
+        ...(doc.member2 ? { member2: doc.member2 } : {}),
       };
     });
 
@@ -51,29 +59,21 @@ app.get('/api/sync', async (req, res) => {
       userId,
       logs,
       monthConfigs,
-      profile: profileDoc
-        ? {
-            name: profileDoc.name || '',
-            hostel: profileDoc.hostel || '',
-            room: profileDoc.room || '',
-          }
-        : { name: '', hostel: '', room: '' },
+      profile: profileDoc ? { ...emptyProfile, ...profileDoc } : emptyProfile,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 2. Save/Update a single day log
 app.put('/api/logs/:date', async (req, res) => {
   try {
     const userId = getUserId(req);
     const { date } = req.params;
-    const { breakfast, lunch, dinner, extras, note } = req.body;
-
+    const { breakfast, lunch, dinner, extras, note, member2 } = req.body;
     await DayLog.findOneAndUpdate(
       { userId, date },
-      { userId, date, breakfast, lunch, dinner, extras, note },
+      { userId, date, breakfast, lunch, dinner, extras, note, ...(member2 !== undefined ? { member2 } : {}) },
       { upsert: true, new: true }
     );
     res.json({ ok: true });
@@ -82,7 +82,6 @@ app.put('/api/logs/:date', async (req, res) => {
   }
 });
 
-// 2b. Delete a single day log from MongoDB
 app.delete('/api/logs/:date', async (req, res) => {
   try {
     const userId = getUserId(req);
@@ -95,13 +94,11 @@ app.delete('/api/logs/:date', async (req, res) => {
   }
 });
 
-// 3. Save/Update month bill config
 app.put('/api/months/:monthKey', async (req, res) => {
   try {
     const userId = getUserId(req);
     const { monthKey } = req.params;
     const { rate, fixedCharges, manualUnits, isPaid } = req.body;
-
     await MonthConfig.findOneAndUpdate(
       { userId, monthKey },
       {
@@ -120,7 +117,6 @@ app.put('/api/months/:monthKey', async (req, res) => {
   }
 });
 
-// 4. Delete a month config from MongoDB
 app.delete('/api/months/:monthKey', async (req, res) => {
   try {
     const userId = getUserId(req);
@@ -133,36 +129,32 @@ app.delete('/api/months/:monthKey', async (req, res) => {
   }
 });
 
-// 5. Save/Update profile
 app.put('/api/profile', async (req, res) => {
   try {
     const userId = getUserId(req);
-    const { name, hostel, room } = req.body;
-    await Profile.findOneAndUpdate(
-      { userId },
-      { userId, name, hostel, room },
-      { upsert: true, new: true }
-    );
+    const payload = {
+      userId,
+      name: req.body.name ?? '',
+      hostel: req.body.hostel ?? '',
+      room: req.body.room ?? '',
+      member2Name: req.body.member2Name ?? '',
+      member2Hostel: req.body.member2Hostel ?? '',
+      member2Room: req.body.member2Room ?? '',
+    };
+    await Profile.findOneAndUpdate({ userId }, payload, { upsert: true, new: true });
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 6. Bulk Import (Restore JSON backup to MongoDB)
 app.post('/api/import', async (req, res) => {
   try {
     const userId = getUserId(req);
     const { logs = {}, monthConfigs = {}, profile } = req.body;
-
     const logOps = Object.entries(logs).map(([date, entry]) => ({
-      updateOne: {
-        filter: { userId, date },
-        update: { $set: { userId, date, ...entry } },
-        upsert: true,
-      },
+      updateOne: { filter: { userId, date }, update: { $set: { userId, date, ...entry } }, upsert: true },
     }));
-
     const monthOps = Object.entries(monthConfigs).map(([monthKey, cfg]) => ({
       updateOne: {
         filter: { userId, monthKey },
@@ -172,25 +164,18 @@ app.post('/api/import', async (req, res) => {
             monthKey,
             rate: Number(cfg.rate || 0),
             fixedCharges: Number(cfg.fixedCharges || 0),
-            manualUnits:
-              cfg.manualUnits === '' || cfg.manualUnits == null ? '' : Number(cfg.manualUnits),
+            manualUnits: cfg.manualUnits === '' || cfg.manualUnits == null ? '' : Number(cfg.manualUnits),
             isPaid: Boolean(cfg.isPaid),
           },
         },
         upsert: true,
       },
     }));
-
     if (logOps.length) await DayLog.bulkWrite(logOps);
     if (monthOps.length) await MonthConfig.bulkWrite(monthOps);
     if (profile) {
-      await Profile.findOneAndUpdate(
-        { userId },
-        { userId, ...profile },
-        { upsert: true }
-      );
+      await Profile.findOneAndUpdate({ userId }, { userId, ...emptyProfile, ...profile }, { upsert: true });
     }
-
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -198,7 +183,6 @@ app.post('/api/import', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
-
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
