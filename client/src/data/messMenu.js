@@ -2,7 +2,14 @@ export const WEEKLY_MENU = {
   Monday: {
     ur: 'سوموار',
     breakfast: { name: 'Anda Paratha Chai / Jam Malai', defaultUnits: 70 },
-    lunch: { name: 'Chicken Jalfrezi', defaultUnits: 120 },
+    lunch: {
+      name: 'Chicken Karahi / Aloo Kofta',
+      defaultUnits: 120,
+      variants: [
+        { label: 'Chicken Karahi', units: 120 },
+        { label: 'Aloo Kofta', units: 120 },
+      ],
+    },
     dinner: { name: 'Sabzi', defaultUnits: 80 },
   },
   Tuesday: {
