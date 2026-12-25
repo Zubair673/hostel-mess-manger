@@ -13,15 +13,15 @@ const getMealWindow = (dayName, mealKey) => {
   const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
   if (mealKey === 'breakfast') {
     if (isWeekend) return null;
-    return { startMin: 7 * 60 + 30, endMin: 9 * 60, text: '07:30–09:00' };
+    return { startMin: 7 * 60, endMin: 9 * 60, text: '07:00–09:00' };
   }
   if (mealKey === 'lunch') {
     if (dayName === 'Friday' || isWeekend) {
-      return { startMin: 11 * 60 + 30, endMin: 13 * 60, text: '11:30–13:00' };
+      return { startMin: 11 * 60, endMin: 13 * 60, text: '11:00–13:00' };
     }
-    return { startMin: 12 * 60 + 30, endMin: 14 * 60, text: '12:30–14:00' };
+    return { startMin: 12 * 60, endMin: 14 * 60, text: '12:00–14:00' };
   }
-  return { startMin: 18 * 60 + 30, endMin: 20 * 60, text: '18:30–20:00' };
+  return { startMin: 18 * 60, endMin: 20 * 60, text: '18:00–20:00' };
 };
 
 const shiftDate = (dateStr, delta) => {
