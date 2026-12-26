@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Minus, Users, Flame, UserPlus, Trash2, Clock } from 'lucide-react';
 import { WEEKLY_MENU, EXTRA_ITEMS } from '../data/messMenu';
 import { calcDayTotal, calcMealUnits, calcSingleMemberDay, getDayName } from '../utils/reportHelpers';
@@ -9,7 +9,7 @@ const MEALS = [
   { key: 'dinner', label: 'Dinner (رات کا کھانا)' },
 ];
 
-const SECOND_MEMBER_EXTRA_UNITS = 10;
+const SECOND_MEMBER_MEAL_BONUS = 10;
 
 const getMealWindow = (dayName, mealKey) => {
   const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
@@ -80,12 +80,6 @@ const emptyMemberSlice = (menu) => ({
   note: '',
 });
 
-const hasAnyMealActivity = (logObj) => {
-  if (!logObj) return false;
-  if (calcSingleMemberDay(logObj) > 0) return true;
-  return ['breakfast', 'lunch', 'dinner'].some((k) => Boolean(logObj?.[k]?.enabled));
-};
-
 export default function DailyTracker({
   selectedDate,
   onDateChange,
@@ -106,8 +100,6 @@ export default function DailyTracker({
     return n.getHours() * 60 + n.getMinutes();
   });
 
-  const seededDatesRef = useRef(new Set());
-
   useEffect(() => {
     const id = setInterval(() => {
       const n = new Date();
@@ -118,7 +110,6 @@ export default function DailyTracker({
 
   useEffect(() => {
     setMember2Dismissed(false);
-    seededDatesRef.current.clear();
   }, [profile?.userId]);
 
   const menuForDay = WEEKLY_MENU[dayName] || WEEKLY_MENU.Monday;
@@ -141,46 +132,19 @@ export default function DailyTracker({
   const m1Name = profile?.name?.trim() || 'Member 1';
   const m2Name = profile?.member2Name?.trim() || 'Member 2';
 
-  // Auto-default +10 extra units flag ONLY for new/un-seeded days when 2nd member exists
-  useEffect(() => {
-    if (!hasMember2 || !selectedDate) return;
-    if (entry?.includeSecondMember !== undefined) return;
-    if (hasAnyMealActivity(entry) || hasAnyMealActivity(entry?.member2)) return;
-    const seedKey = `${profile?.userId || 'default'}:${selectedDate}`;
-    if (seededDatesRef.current.has(seedKey)) return;
-    seededDatesRef.current.add(seedKey);
-
-    onChangeEntry((prev) => {
-      if (prev?.includeSecondMember !== undefined) return prev;
-      return { ...prev, includeSecondMember: true };
-    });
-  }, [hasMember2, selectedDate, profile?.userId, entry, onChangeEntry]);
-
   const currentKey = hasMember2 && activeMember === 'm2' ? 'm2' : 'm1';
   const activeSlice = currentKey === 'm2' ? entry?.member2 || emptyMemberSlice(menuForDay) : entry;
 
-  const includeSecondMember = hasMember2 && Boolean(entry?.includeSecondMember);
-  const secondMemberBonus = includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
-
   const m1Units = calcSingleMemberDay(entry);
-  const m2Units = calcSingleMemberDay(entry?.member2);
-  const totalUnits = m1Units + m2Units + secondMemberBonus;
-  const yesterdayExtra =
-    yesterdayEntry?.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
-  const yesterdayUnits = calcDayTotal(yesterdayEntry) + yesterdayExtra;
+  const m2Units = calcDayTotal(entry, 'm2');
+  const totalUnits = m1Units + m2Units;
+  const yesterdayUnits = calcDayTotal(yesterdayEntry);
 
   const monthAvgUnits = useMemo(() => {
     const prefix = selectedDate.slice(0, 7);
-    const active = Object.keys(logs).filter((d) => {
-      const bonus = logs[d]?.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
-      return d.startsWith(prefix) && calcDayTotal(logs[d]) + bonus > 0;
-    });
+    const active = Object.keys(logs).filter((d) => d.startsWith(prefix) && calcDayTotal(logs[d]) > 0);
     if (!active.length) return 0;
-    const sum = active.reduce((acc, d) => {
-      const bonus = logs[d]?.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
-      return acc + calcDayTotal(logs[d]) + bonus;
-    }, 0);
-    return (sum / active.length).toFixed(1);
+    return (active.reduce((sum, d) => sum + calcDayTotal(logs[d]), 0) / active.length).toFixed(1);
   }, [logs, selectedDate]);
 
   const dynamicLeftovers = useMemo(() => {
@@ -240,7 +204,6 @@ export default function DailyTracker({
     setMember2Enabled(true);
     onMemberChange?.('m2');
     onUpdateProfile?.({ member2Name: profile?.member2Name?.trim() || 'Member 2' });
-    onChangeEntry((prev) => (prev?.includeSecondMember === undefined ? { ...prev, includeSecondMember: true } : prev));
   };
 
   const handleRemoveMember2 = () => {
@@ -250,14 +213,6 @@ export default function DailyTracker({
     setMember2Dismissed(true);
     onMemberChange?.('m1');
     onUpdateProfile?.({ member2Name: '', member2Hostel: '', member2Room: '' });
-    onChangeEntry((prev) => ({ ...prev, includeSecondMember: false }));
-  };
-
-  const toggleIncludeSecondMember = () => {
-    onChangeEntry((prev) => ({
-      ...prev,
-      includeSecondMember: !Boolean(prev?.includeSecondMember),
-    }));
   };
 
   return (
@@ -286,9 +241,6 @@ export default function DailyTracker({
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2 text-right">
               <p className="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">Day Total</p>
               <p className="text-xl font-bold text-emerald-800">{totalUnits} Units</p>
-              {secondMemberBonus > 0 && (
-                <p className="text-[10px] font-semibold text-emerald-700">Includes +{secondMemberBonus}u (2nd member)</p>
-              )}
             </div>
           </div>
         </div>
@@ -330,19 +282,6 @@ export default function DailyTracker({
                   <span className={currentKey === 'm2' ? 'text-emerald-100' : 'text-emerald-700'}>{m2Units}u</span>
                 </button>
               </div>
-
-              <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs cursor-pointer">
-                <span className="font-semibold text-emerald-900">
-                  Include {m2Name} meals (+{SECOND_MEMBER_EXTRA_UNITS} units)
-                </span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(entry?.includeSecondMember)}
-                  onChange={toggleIncludeSecondMember}
-                  className="h-4 w-4 accent-emerald-600 cursor-pointer"
-                />
-              </label>
-
               {currentKey === 'm2' && (
                 <div className="flex items-center gap-2">
                   <input
@@ -368,7 +307,6 @@ export default function DailyTracker({
         </div>
       </div>
 
-      {/* Baqi meals aur extra items section same as before */}
       <div className="space-y-3">
         {MEALS.map(({ key, label }) => {
           const mealMenu = menuForDay[key];
@@ -378,6 +316,7 @@ export default function DailyTracker({
           const windowCfg = getMealWindow(dayName, key);
           const isNow = Boolean(isToday && windowCfg && nowMinutes >= windowCfg.startMin && nowMinutes <= windowCfg.endMin);
           const cardLabel = key === 'lunch' && isWeekend ? 'Brunch (ناشتہ + دوپہر)' : label;
+          const mealBonus = currentKey === 'm2' && m.enabled ? SECOND_MEMBER_MEAL_BONUS : 0;
 
           const query = (m.variant || '').toLowerCase().trim();
           const suggestions = [...dynamicLeftovers, ...ALL_DISHES]
@@ -417,7 +356,7 @@ export default function DailyTracker({
                 </div>
                 <div className="text-right">
                   <span className="text-xs text-slate-400 block">Meal Total</span>
-                  <span className="text-base font-bold text-slate-900">{calcMealUnits(m)} u</span>
+                  <span className="text-base font-bold text-slate-900">{calcMealUnits(m) + mealBonus} u</span>
                 </div>
               </div>
 

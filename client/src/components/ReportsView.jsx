@@ -2,14 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText, X, RotateCcw } from 'lucide-react';
 import { buildMonthlyReport } from '../utils/reportHelpers';
 
-const SECOND_MEMBER_EXTRA_UNITS = 10;
-
 const getCurrentMonthKey = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const buildBillText = ({ profile, report, billLabel, extraUnitsApplied = 0 }) =>
+const buildBillText = ({ profile, report, billLabel }) =>
   [
     '========================================',
     profile?.hostel ? `${profile.hostel} — MESS BILL RECEIPT` : 'MESS BILL RECEIPT',
@@ -22,7 +20,7 @@ const buildBillText = ({ profile, report, billLabel, extraUnitsApplied = 0 }) =>
     profile?.room ? `Room / Seat   : ${profile.room}` : null,
     `Units Basis   : ${report.isManualUnits ? 'Manual / Lump Sum' : 'Daily Logs'}`,
     `Total Units   : ${report.totalUnits} Units`,
-    extraUnitsApplied ? `2nd Mem Bonus : +${extraUnitsApplied} Units` : null,
+    report.extraUnitsApplied ? `2nd Mem Bonus : +${report.extraUnitsApplied} Units` : null,
     `Per Unit Rate : Rs. ${report.rate || 0}`,
     report.fixedCharges ? `Fixed Charges : Rs. ${report.fixedCharges}` : null,
     '----------------------------------------',
@@ -30,28 +28,6 @@ const buildBillText = ({ profile, report, billLabel, extraUnitsApplied = 0 }) =>
     `Payment Status: ${report.isPaid ? 'PAID' : 'UNPAID'}`,
     '========================================',
   ].filter(Boolean).join('\n');
-
-const getMonthExtraUnits = (monthKey, logs = {}, mode = 'combined') => {
-  if (mode === 'm2') return 0;
-  return Object.entries(logs).reduce((sum, [dateStr, dayLog]) => {
-    if (!dateStr.startsWith(`${monthKey}-`)) return sum;
-    return sum + (dayLog?.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0);
-  }, 0);
-};
-
-const applyExtraToReport = (baseReport, extraUnits, rateNum, fixedNum, allowManualOverride = true) => {
-  if (!extraUnits || (allowManualOverride && baseReport.isManualUnits)) {
-    return { ...baseReport, extraUnitsApplied: 0 };
-  }
-  const totalUnits = Number(baseReport.totalUnits || 0) + extraUnits;
-  const totalBill = Math.round(totalUnits * rateNum + fixedNum);
-  return {
-    ...baseReport,
-    totalUnits,
-    totalBill,
-    extraUnitsApplied: extraUnits,
-  };
-};
 
 export default function ReportsView({
   logs,
@@ -130,21 +106,15 @@ export default function ReportsView({
 
   const activeMonth = availableMonths.includes(selectedMonth) ? selectedMonth : currentMonth;
   const config = monthConfigs?.[activeMonth] || { rate: '', fixedCharges: '', manualUnits: '', isPaid: false };
-  const rateNum = Number(config.rate || 0);
-  const fixedNum = Number(config.fixedCharges || 0);
 
-  const report = useMemo(() => {
-    const base = buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates);
-    const extra = getMonthExtraUnits(activeMonth, logs || {}, activeMode);
-    return applyExtraToReport(base, extra, rateNum, fixedNum, true);
-  }, [activeMonth, logs, config, activeMode, dismissedDates, rateNum, fixedNum]);
-
-  const m1Report = useMemo(() => {
-    const base = buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates);
-    const extra = getMonthExtraUnits(activeMonth, logs || {}, 'm1');
-    return applyExtraToReport(base, extra, rateNum, fixedNum, false);
-  }, [activeMonth, logs, config, dismissedDates, rateNum, fixedNum]);
-
+  const report = useMemo(
+    () => buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates),
+    [activeMonth, logs, config, activeMode, dismissedDates]
+  );
+  const m1Report = useMemo(
+    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates),
+    [activeMonth, logs, config, dismissedDates]
+  );
   const m2Report = useMemo(
     () => buildMonthlyReport(activeMonth, logs || {}, config, 'm2', dismissedDates),
     [activeMonth, logs, config, dismissedDates]
@@ -154,12 +124,7 @@ export default function ReportsView({
     () =>
       availableMonths
         .filter((m) => m !== activeMonth)
-        .map((m) => {
-          const mCfg = monthConfigs?.[m] || {};
-          const base = buildMonthlyReport(m, logs || {}, mCfg, activeMode, dismissedDates);
-          const extra = getMonthExtraUnits(m, logs || {}, activeMode);
-          return applyExtraToReport(base, extra, Number(mCfg.rate || 0), Number(mCfg.fixedCharges || 0), true);
-        }),
+        .map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode, dismissedDates)),
     [availableMonths, activeMonth, logs, monthConfigs, activeMode, dismissedDates]
   );
 
@@ -224,9 +189,7 @@ export default function ReportsView({
 
   const handleCopyBill = async () => {
     try {
-      await navigator.clipboard.writeText(
-        buildBillText({ profile: receiptProfile, report, billLabel, extraUnitsApplied: report.extraUnitsApplied || 0 })
-      );
+      await navigator.clipboard.writeText(buildBillText({ profile: receiptProfile, report, billLabel }));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -235,10 +198,7 @@ export default function ReportsView({
   };
 
   const handleDownloadBillTxt = () => {
-    const blob = new Blob(
-      [buildBillText({ profile: receiptProfile, report, billLabel, extraUnitsApplied: report.extraUnitsApplied || 0 })],
-      { type: 'text/plain;charset=utf-8' }
-    );
+    const blob = new Blob([buildBillText({ profile: receiptProfile, report, billLabel })], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

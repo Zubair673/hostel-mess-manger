@@ -15,6 +15,14 @@ export const calcMealUnits = (meal) => {
   return base * hazri + (hazri > 1 ? (hazri - 1) * 10 : 0);
 };
 
+export const countEnabledMeals = (slice) => {
+  if (!slice) return 0;
+  return ['breakfast', 'lunch', 'dinner'].reduce(
+    (count, key) => count + (slice[key]?.enabled ? 1 : 0),
+    0
+  );
+};
+
 export const calcSingleMemberDay = (slice) => {
   if (!slice) return 0;
   const b = calcMealUnits(slice.breakfast);
@@ -27,15 +35,21 @@ export const calcSingleMemberDay = (slice) => {
   return b + l + d + ext;
 };
 
+// Har enabled meal par +10 units jab 2nd member active/included ho
+export const calcMember2MealBonus = (entry) => {
+  if (!entry?.member2) return 0;
+  return countEnabledMeals(entry.member2) * SECOND_MEMBER_EXTRA_UNITS;
+};
+
 // mode: 'combined' | 'm1' | 'm2'
 export const calcDayTotal = (entry, mode = 'combined') => {
   if (!entry) return 0;
   const m1 = calcSingleMemberDay(entry);
-  const m2 = calcSingleMemberDay(entry.member2);
-  const extra = mode !== 'm2' && entry.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
-  if (mode === 'm1') return m1 + extra;
-  if (mode === 'm2') return m2;
-  return m1 + m2 + extra;
+  const m2Base = calcSingleMemberDay(entry.member2);
+  const m2Bonus = calcMember2MealBonus(entry);
+  if (mode === 'm1') return m1;
+  if (mode === 'm2') return m2Base + m2Bonus;
+  return m1 + m2Base + m2Bonus;
 };
 
 const getTodayLocalStr = () => {
@@ -85,8 +99,8 @@ export const buildMonthlyReport = (
 
     if (dayUnits === 0 && dismissedSet.has(date)) continue;
 
-    if (mode !== 'm2' && entry?.includeSecondMember) {
-      extraUnitsApplied += SECOND_MEMBER_EXTRA_UNITS;
+    if (mode !== 'm1') {
+      extraUnitsApplied += calcMember2MealBonus(entry);
     }
 
     allDates.push(date);
@@ -97,6 +111,8 @@ export const buildMonthlyReport = (
     if (dayUnits > 0) weeks[weekLabel].days += 1;
 
     const slice = mode === 'm2' ? entry?.member2 || {} : entry || {};
+    const m2PerMeal = mode === 'm2' && entry?.member2 ? SECOND_MEMBER_EXTRA_UNITS : 0;
+
     weeks[weekLabel].entries.push({
       date,
       day: getDayName(date),
@@ -104,9 +120,9 @@ export const buildMonthlyReport = (
       hasLog,
       detail: slice,
       breakdown: {
-        breakfast: calcMealUnits(slice.breakfast),
-        lunch: calcMealUnits(slice.lunch),
-        dinner: calcMealUnits(slice.dinner),
+        breakfast: calcMealUnits(slice.breakfast) + (slice.breakfast?.enabled ? m2PerMeal : 0),
+        lunch: calcMealUnits(slice.lunch) + (slice.lunch?.enabled ? m2PerMeal : 0),
+        dinner: calcMealUnits(slice.dinner) + (slice.dinner?.enabled ? m2PerMeal : 0),
         extras: Object.entries(slice.extras || {}).reduce(
           (sum, [u, q]) => sum + Number(u || 0) * Number(q || 0),
           0
