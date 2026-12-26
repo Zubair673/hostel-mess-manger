@@ -1,3 +1,5 @@
+export const SECOND_MEMBER_EXTRA_UNITS = 10;
+
 export const getDayName = (dateStr) => {
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -30,9 +32,10 @@ export const calcDayTotal = (entry, mode = 'combined') => {
   if (!entry) return 0;
   const m1 = calcSingleMemberDay(entry);
   const m2 = calcSingleMemberDay(entry.member2);
-  if (mode === 'm1') return m1;
+  const extra = mode !== 'm2' && entry.includeSecondMember ? SECOND_MEMBER_EXTRA_UNITS : 0;
+  if (mode === 'm1') return m1 + extra;
   if (mode === 'm2') return m2;
-  return m1 + m2;
+  return m1 + m2 + extra;
 };
 
 const getTodayLocalStr = () => {
@@ -69,6 +72,7 @@ export const buildMonthlyReport = (
   };
 
   let dailyTotalUnits = 0;
+  let extraUnitsApplied = 0;
   const allDates = [];
 
   for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
@@ -80,6 +84,10 @@ export const buildMonthlyReport = (
     const dayUnits = calcDayTotal(entry, mode);
 
     if (dayUnits === 0 && dismissedSet.has(date)) continue;
+
+    if (mode !== 'm2' && entry?.includeSecondMember) {
+      extraUnitsApplied += SECOND_MEMBER_EXTRA_UNITS;
+    }
 
     allDates.push(date);
     dailyTotalUnits += dayUnits;
@@ -125,6 +133,7 @@ export const buildMonthlyReport = (
     monthKey,
     totalUnits,
     dailyTotalUnits,
+    extraUnitsApplied: hasManualUnits ? 0 : extraUnitsApplied,
     isManualUnits: hasManualUnits,
     rate,
     fixedCharges,

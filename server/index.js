@@ -45,6 +45,7 @@ app.get('/api/sync', async (req, res) => {
         dinner: doc.dinner || {},
         extras: doc.extras || {},
         note: doc.note || '',
+        includeSecondMember: Boolean(doc.includeSecondMember),
         ...(doc.member2 ? { member2: doc.member2 } : {}),
       };
     });
@@ -75,12 +76,19 @@ app.put('/api/logs/:date', async (req, res) => {
   try {
     const userId = getUserId(req);
     const { date } = req.params;
-    const { breakfast, lunch, dinner, extras, note, member2 } = req.body;
-    await DayLog.findOneAndUpdate(
-      { userId, date },
-      { userId, date, breakfast, lunch, dinner, extras, note, ...(member2 !== undefined ? { member2 } : {}) },
-      { upsert: true, new: true }
-    );
+    const { breakfast, lunch, dinner, extras, note, member2, includeSecondMember } = req.body;
+    const updateDoc = {
+      userId,
+      date,
+      breakfast,
+      lunch,
+      dinner,
+      extras,
+      note,
+      ...(includeSecondMember !== undefined ? { includeSecondMember: Boolean(includeSecondMember) } : {}),
+      ...(member2 !== undefined ? { member2 } : {}),
+    };
+    await DayLog.findOneAndUpdate({ userId, date }, updateDoc, { upsert: true, new: true });
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -92,6 +100,7 @@ app.delete('/api/logs/:date', async (req, res) => {
     const userId = getUserId(req);
     const { date } = req.params;
     await DayLog.deleteOne({ userId, date });
+    console.log(`[DELETE /api/logs] userId=${userId} date=${date}`);
     res.json({ ok: true, date });
   } catch (err) {
     console.error('DELETE /api/logs/:date error:', err);
@@ -127,6 +136,7 @@ app.delete('/api/months/:monthKey', async (req, res) => {
     const userId = getUserId(req);
     const { monthKey } = req.params;
     await MonthConfig.deleteOne({ userId, monthKey });
+    console.log(`[DELETE /api/months] userId=${userId} monthKey=${monthKey}`);
     res.json({ ok: true, monthKey });
   } catch (err) {
     console.error('DELETE /api/months/:monthKey error:', err);
@@ -158,7 +168,20 @@ app.post('/api/import', async (req, res) => {
     const userId = getUserId(req);
     const { logs = {}, monthConfigs = {}, profile } = req.body;
     const logOps = Object.entries(logs).map(([date, entry]) => ({
-      updateOne: { filter: { userId, date }, update: { $set: { userId, date, ...entry } }, upsert: true },
+      updateOne: {
+        filter: { userId, date },
+        update: {
+          $set: {
+            userId,
+            date,
+            ...entry,
+            ...(entry?.includeSecondMember !== undefined
+              ? { includeSecondMember: Boolean(entry.includeSecondMember) }
+              : {}),
+          },
+        },
+        upsert: true,
+      },
     }));
     const monthOps = Object.entries(monthConfigs).map(([monthKey, cfg]) => ({
       updateOne: {

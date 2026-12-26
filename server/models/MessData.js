@@ -9,6 +9,7 @@ const dayLogSchema = new mongoose.Schema(
     dinner: { type: Object, default: {} },
     extras: { type: Object, default: {} },
     note: { type: String, default: '' },
+    includeSecondMember: { type: Boolean, default: false },
     member2: { type: Object, default: null },
   },
   { timestamps: true, minimize: false }
