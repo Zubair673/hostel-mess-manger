@@ -7,9 +7,10 @@ export const getDayName = (dateStr) => {
 };
 
 // 1st Hazri: base | 2nd Hazri: base * 2 + 10 | 3rd Hazri: base * 3 + 20
-export const calcMealUnits = (meal) => {
+export const calcMealUnits = (meal, allowHazri = true) => {
   if (!meal || !meal.enabled) return 0;
   const base = Math.max(0, Number(meal.units || 0));
+  if (!allowHazri) return base;
   const hazri = Math.min(3, Math.max(1, Number(meal.hazri || 1)));
   if (base === 0 && hazri === 1) return 0;
   return base * hazri + (hazri > 1 ? (hazri - 1) * 10 : 0);
@@ -23,11 +24,11 @@ export const countEnabledMeals = (slice) => {
   );
 };
 
-export const calcSingleMemberDay = (slice) => {
+export const calcSingleMemberDay = (slice, allowHazri = true) => {
   if (!slice) return 0;
-  const b = calcMealUnits(slice.breakfast);
-  const l = calcMealUnits(slice.lunch);
-  const d = calcMealUnits(slice.dinner);
+  const b = calcMealUnits(slice.breakfast, allowHazri);
+  const l = calcMealUnits(slice.lunch, allowHazri);
+  const d = calcMealUnits(slice.dinner, allowHazri);
   const ext = Object.entries(slice.extras || {}).reduce(
     (sum, [units, qty]) => sum + Number(units || 0) * Number(qty || 0),
     0
@@ -35,7 +36,6 @@ export const calcSingleMemberDay = (slice) => {
   return b + l + d + ext;
 };
 
-// Har enabled meal par +10 units jab 2nd member active/included ho
 export const calcMember2MealBonus = (entry) => {
   if (!entry?.member2) return 0;
   return countEnabledMeals(entry.member2) * SECOND_MEMBER_EXTRA_UNITS;
@@ -44,8 +44,8 @@ export const calcMember2MealBonus = (entry) => {
 // mode: 'combined' | 'm1' | 'm2'
 export const calcDayTotal = (entry, mode = 'combined') => {
   if (!entry) return 0;
-  const m1 = calcSingleMemberDay(entry);
-  const m2Base = calcSingleMemberDay(entry.member2);
+  const m1 = calcSingleMemberDay(entry, true);
+  const m2Base = calcSingleMemberDay(entry.member2, false);
   const m2Bonus = calcMember2MealBonus(entry);
   if (mode === 'm1') return m1;
   if (mode === 'm2') return m2Base + m2Bonus;
@@ -54,7 +54,7 @@ export const calcDayTotal = (entry, mode = 'combined') => {
 
 const getTodayLocalStr = () => {
   const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return `\${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
 const getWeekBucket = (dayNum) => {
@@ -110,8 +110,10 @@ export const buildMonthlyReport = (
     weeks[weekLabel].units += dayUnits;
     if (dayUnits > 0) weeks[weekLabel].days += 1;
 
-    const slice = mode === 'm2' ? entry?.member2 || {} : entry || {};
-    const m2PerMeal = mode === 'm2' && entry?.member2 ? SECOND_MEMBER_EXTRA_UNITS : 0;
+    const isM2 = mode === 'm2';
+    const slice = isM2 ? entry?.member2 || {} : entry || {};
+    const allowHazri = !isM2;
+    const m2PerMeal = isM2 && entry?.member2 ? SECOND_MEMBER_EXTRA_UNITS : 0;
 
     weeks[weekLabel].entries.push({
       date,
@@ -120,9 +122,9 @@ export const buildMonthlyReport = (
       hasLog,
       detail: slice,
       breakdown: {
-        breakfast: calcMealUnits(slice.breakfast) + (slice.breakfast?.enabled ? m2PerMeal : 0),
-        lunch: calcMealUnits(slice.lunch) + (slice.lunch?.enabled ? m2PerMeal : 0),
-        dinner: calcMealUnits(slice.dinner) + (slice.dinner?.enabled ? m2PerMeal : 0),
+        breakfast: calcMealUnits(slice.breakfast, allowHazri) + (slice.breakfast?.enabled ? m2PerMeal : 0),
+        lunch: calcMealUnits(slice.lunch, allowHazri) + (slice.lunch?.enabled ? m2PerMeal : 0),
+        dinner: calcMealUnits(slice.dinner, allowHazri) + (slice.dinner?.enabled ? m2PerMeal : 0),
         extras: Object.entries(slice.extras || {}).reduce(
           (sum, [u, q]) => sum + Number(u || 0) * Number(q || 0),
           0

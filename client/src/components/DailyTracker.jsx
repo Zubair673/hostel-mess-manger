@@ -133,9 +133,10 @@ export default function DailyTracker({
   const m2Name = profile?.member2Name?.trim() || 'Member 2';
 
   const currentKey = hasMember2 && activeMember === 'm2' ? 'm2' : 'm1';
-  const activeSlice = currentKey === 'm2' ? entry?.member2 || emptyMemberSlice(menuForDay) : entry;
+  const isMember2Tab = currentKey === 'm2';
+  const activeSlice = isMember2Tab ? entry?.member2 || emptyMemberSlice(menuForDay) : entry;
 
-  const m1Units = calcSingleMemberDay(entry);
+  const m1Units = calcSingleMemberDay(entry, true);
   const m2Units = calcDayTotal(entry, 'm2');
   const totalUnits = m1Units + m2Units;
   const yesterdayUnits = calcDayTotal(yesterdayEntry);
@@ -162,7 +163,7 @@ export default function DailyTracker({
 
   const updateActiveSlice = (updater) => {
     onChangeEntry((prev) => {
-      if (currentKey === 'm2') {
+      if (isMember2Tab) {
         const baseM2 = prev.member2 || emptyMemberSlice(menuForDay);
         const nextM2 = typeof updater === 'function' ? updater(baseM2) : { ...baseM2, ...updater };
         return { ...prev, member2: nextM2 };
@@ -265,24 +266,24 @@ export default function DailyTracker({
                   type="button"
                   onClick={() => onMemberChange?.('m1')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    currentKey === 'm1' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    !isMember2Tab ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   <span className="truncate">{m1Name}</span>
-                  <span className={currentKey === 'm1' ? 'text-emerald-100' : 'text-emerald-700'}>{m1Units}u</span>
+                  <span className={!isMember2Tab ? 'text-emerald-100' : 'text-emerald-700'}>{m1Units}u</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onMemberChange?.('m2')}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    currentKey === 'm2' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    isMember2Tab ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   <span className="truncate">{m2Name}</span>
-                  <span className={currentKey === 'm2' ? 'text-emerald-100' : 'text-emerald-700'}>{m2Units}u</span>
+                  <span className={isMember2Tab ? 'text-emerald-100' : 'text-emerald-700'}>{m2Units}u</span>
                 </button>
               </div>
-              {currentKey === 'm2' && (
+              {isMember2Tab && (
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -316,7 +317,7 @@ export default function DailyTracker({
           const windowCfg = getMealWindow(dayName, key);
           const isNow = Boolean(isToday && windowCfg && nowMinutes >= windowCfg.startMin && nowMinutes <= windowCfg.endMin);
           const cardLabel = key === 'lunch' && isWeekend ? 'Brunch (ناشتہ + دوپہر)' : label;
-          const mealBonus = currentKey === 'm2' && m.enabled ? SECOND_MEMBER_MEAL_BONUS : 0;
+          const mealBonus = isMember2Tab && m.enabled ? SECOND_MEMBER_MEAL_BONUS : 0;
 
           const query = (m.variant || '').toLowerCase().trim();
           const suggestions = [...dynamicLeftovers, ...ALL_DISHES]
@@ -356,7 +357,7 @@ export default function DailyTracker({
                 </div>
                 <div className="text-right">
                   <span className="text-xs text-slate-400 block">Meal Total</span>
-                  <span className="text-base font-bold text-slate-900">{calcMealUnits(m) + mealBonus} u</span>
+                  <span className="text-base font-bold text-slate-900">{calcMealUnits(m, !isMember2Tab) + mealBonus} u</span>
                 </div>
               </div>
 
@@ -441,21 +442,23 @@ export default function DailyTracker({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateMeal(key, (cur) => {
-                      const nextH = (Math.min(3, Math.max(1, Number(cur.hazri || 1))) % 3) + 1;
-                      return { ...cur, enabled: true, units: Number(cur.units || 0) || mealMenu.defaultUnits, hazri: nextH };
-                    })
-                  }
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                    hazri === 3 ? 'bg-rose-600 text-white border-rose-600' : hazri === 2 ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>{hazriText}</span>
-                </button>
+                {!isMember2Tab && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMeal(key, (cur) => {
+                        const nextH = (Math.min(3, Math.max(1, Number(cur.hazri || 1))) % 3) + 1;
+                        return { ...cur, enabled: true, units: Number(cur.units || 0) || mealMenu.defaultUnits, hazri: nextH };
+                      })
+                    }
+                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                      hazri === 3 ? 'bg-rose-600 text-white border-rose-600' : hazri === 2 ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{hazriText}</span>
+                  </button>
+                )}
               </div>
             </div>
           );
