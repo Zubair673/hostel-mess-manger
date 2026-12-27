@@ -6,7 +6,6 @@ export const getDayName = (dateStr) => {
   return days[new Date(y, m - 1, d).getDay()];
 };
 
-// 1st Hazri: base | 2nd Hazri: base * 2 + 10 | 3rd Hazri: base * 3 + 20
 export const calcMealUnits = (meal, allowHazri = true) => {
   if (!meal || !meal.enabled) return 0;
   const base = Math.max(0, Number(meal.units || 0));
@@ -41,7 +40,6 @@ export const calcMember2MealBonus = (entry) => {
   return countEnabledMeals(entry.member2) * SECOND_MEMBER_EXTRA_UNITS;
 };
 
-// mode: 'combined' | 'm1' | 'm2'
 export const calcDayTotal = (entry, mode = 'combined') => {
   if (!entry) return 0;
   const m1 = calcSingleMemberDay(entry, true);
@@ -54,7 +52,7 @@ export const calcDayTotal = (entry, mode = 'combined') => {
 
 const getTodayLocalStr = () => {
   const now = new Date();
-  return `\${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
 const getWeekBucket = (dayNum) => {
@@ -69,13 +67,11 @@ export const buildMonthlyReport = (
   monthKey,
   logs,
   monthConfig = {},
-  mode = 'combined',
-  dismissedDates = []
+  mode = 'combined'
 ) => {
   const [year, month] = monthKey.split('-').map(Number);
   const daysInMonth = new Date(year, month, 0).getDate();
   const todayStr = getTodayLocalStr();
-  const dismissedSet = new Set(dismissedDates || []);
 
   const weeks = {
     'Week 1 (1-7)': { units: 0, days: 0, entries: [] },
@@ -96,8 +92,6 @@ export const buildMonthlyReport = (
 
     const entry = logs?.[date];
     const dayUnits = calcDayTotal(entry, mode);
-
-    if (dayUnits === 0 && dismissedSet.has(date)) continue;
 
     if (mode !== 'm1') {
       extraUnitsApplied += calcMember2MealBonus(entry);

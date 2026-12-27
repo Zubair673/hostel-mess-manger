@@ -101,8 +101,8 @@ export default function App() {
       .then(({ data }) => {
         if (!mounted) return;
         if (readQueue(userId).length === 0) {
-          setLogs(data.logs || {});
-          setMonthConfigs(data.monthConfigs || {});
+          setLogs((prev) => ({ ...prev, ...(data.logs || {}) }));
+          setMonthConfigs((prev) => ({ ...prev, ...(data.monthConfigs || {}) }));
           setProfile({ ...emptyProfile(userId), ...(data.profile || {}), userId: userId.toUpperCase() });
           setSyncStatus('synced');
         } else {
@@ -171,38 +171,18 @@ export default function App() {
 
   const updateDayEntry = (updater) => {
     const targetDate = selectedDate;
-    setLogs((prev) => {
-      const base = prev[targetDate] || createDefaultDayEntry(getDayName(targetDate));
-      const next = typeof updater === 'function' ? updater(base) : updater;
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        dispatchSync(
-          () => axios.put(`${API_BASE}/logs/${targetDate}`, next, authHeaders),
-          { type: 'putLog', date: targetDate, payload: next }
-        );
-      }, 400);
-      return { ...prev, [targetDate]: next };
-    });
-  };
+    const base = logs[targetDate] || createDefaultDayEntry(getDayName(targetDate));
+    const next = typeof updater === 'function' ? updater(base) : updater;
 
-  const deleteDayLog = async (dateStr) => {
-    setLogs((prev) => {
-      const next = { ...prev };
-      delete next[dateStr];
-      if (userId) {
-        localStorage.setItem(scopedKey('hostel_mess_logs_v1', userId), JSON.stringify(next));
-      }
-      return next;
-    });
+    setLogs((prev) => ({ ...prev, [targetDate]: next }));
 
-    try {
-      await dispatchSync(
-        () => axios.delete(`${API_BASE}/logs/${dateStr}`, authHeaders),
-        { type: 'deleteLog', date: dateStr }
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      dispatchSync(
+        () => axios.put(`${API_BASE}/logs/${targetDate}`, next, authHeaders),
+        { type: 'putLog', date: targetDate, payload: next }
       );
-    } catch (err) {
-      console.error('Delete log failed:', err);
-    }
+    }, 400);
   };
 
   const updateMonthConfig = (monthKey, patch) => {
@@ -311,7 +291,6 @@ export default function App() {
             onUpdateProfile={updateProfile}
             onUpdateMonthConfig={updateMonthConfig}
             onDeleteMonthConfig={deleteMonthConfig}
-            onDeleteLog={deleteDayLog}
             onSelectDate={(d) => { setSelectedDate(d); setActiveTab('daily'); }}
           />
         )}

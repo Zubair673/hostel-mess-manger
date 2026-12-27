@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText, X, RotateCcw } from 'lucide-react';
+import { Copy, Check, CheckCircle2, Clock, Calendar, ExternalLink, User, Plus, Trash2, Printer, FileText } from 'lucide-react';
 import { buildMonthlyReport } from '../utils/reportHelpers';
 
 const getCurrentMonthKey = () => {
@@ -39,17 +39,13 @@ export default function ReportsView({
   onUpdateProfile,
   onUpdateMonthConfig,
   onDeleteMonthConfig,
-  onDeleteLog,
   onSelectDate,
 }) {
   const currentMonth = getCurrentMonthKey();
-  const normalizedUid = (userId || 'guest').trim().toLowerCase();
   const resolvedId = (profile?.userId || userId || '').toUpperCase();
   const resolvedName = profile?.name || '';
   const member2Name = profile?.member2Name || '';
 
-  const dismissedKey = `hostel_mess_dismissed_gaps_v1_${normalizedUid}`;
-  const [dismissedDates, setDismissedDates] = useState([]);
   const [member2Enabled, setMember2Enabled] = useState(false);
 
   const hasMember2 =
@@ -70,20 +66,7 @@ export default function ReportsView({
   useEffect(() => {
     setSelectedDayEntry(null);
     setMember2Enabled(false);
-    try {
-      const parsed = JSON.parse(localStorage.getItem(dismissedKey) || '[]');
-      setDismissedDates(Array.isArray(parsed) ? parsed : []);
-    } catch {
-      setDismissedDates([]);
-    }
-  }, [dismissedKey]);
-
-  const persistDismissed = (next) => {
-    setDismissedDates(next);
-    try {
-      localStorage.setItem(dismissedKey, JSON.stringify(next));
-    } catch {}
-  };
+  }, [userId]);
 
   const activeMode = hasMember2 ? billMode : 'combined';
   const isM2View = activeMode === 'm2';
@@ -108,27 +91,25 @@ export default function ReportsView({
   const config = monthConfigs?.[activeMonth] || { rate: '', fixedCharges: '', manualUnits: '', isPaid: false };
 
   const report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, activeMode, dismissedDates),
-    [activeMonth, logs, config, activeMode, dismissedDates]
+    () => buildMonthlyReport(activeMonth, logs || {}, config, activeMode),
+    [activeMonth, logs, config, activeMode]
   );
   const m1Report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm1', dismissedDates),
-    [activeMonth, logs, config, dismissedDates]
+    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm1'),
+    [activeMonth, logs, config]
   );
   const m2Report = useMemo(
-    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm2', dismissedDates),
-    [activeMonth, logs, config, dismissedDates]
+    () => buildMonthlyReport(activeMonth, logs || {}, config, 'm2'),
+    [activeMonth, logs, config]
   );
 
   const otherMonths = useMemo(
     () =>
       availableMonths
         .filter((m) => m !== activeMonth)
-        .map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode, dismissedDates)),
-    [availableMonths, activeMonth, logs, monthConfigs, activeMode, dismissedDates]
+        .map((m) => buildMonthlyReport(m, logs || {}, monthConfigs?.[m] || {}, activeMode)),
+    [availableMonths, activeMonth, logs, monthConfigs, activeMode]
   );
-
-  const monthDismissedCount = useMemo(() => dismissedDates.filter((d) => d.startsWith(`${activeMonth}-`)).length, [dismissedDates, activeMonth]);
 
   const handleSelectBillMode = (mode) => {
     setBillMode(mode);
@@ -158,17 +139,6 @@ export default function ReportsView({
       setSelectedMonth(currentMonth);
       setSelectedDayEntry(null);
     }
-  };
-
-  const handleDeleteGapDay = (e, dateStr) => {
-    e.stopPropagation();
-    persistDismissed(Array.from(new Set([...dismissedDates, dateStr])));
-    onDeleteLog?.(dateStr);
-    if (selectedDayEntry?.date === dateStr) setSelectedDayEntry(null);
-  };
-
-  const handleRestoreMonthGaps = () => {
-    persistDismissed(dismissedDates.filter((d) => !d.startsWith(`${activeMonth}-`)));
   };
 
   const billLabel =
@@ -428,12 +398,6 @@ export default function ReportsView({
       <div className="space-y-3 print:hidden">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-bold text-slate-700">Weekly Breakdown ({activeMonth})</h3>
-          {monthDismissedCount > 0 && (
-            <button type="button" onClick={handleRestoreMonthGaps} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restore {monthDismissedCount} hidden gap{monthDismissedCount === 1 ? '' : 's'}</span>
-            </button>
-          )}
         </div>
         {Object.entries(report.weeks || {}).map(([weekTitle, weekData]) => (
           <div key={weekTitle} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
@@ -448,26 +412,21 @@ export default function ReportsView({
               <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1.5">
                 {weekData.entries.map((item) => {
                   const active = selectedDayEntry?.date === item.date;
-                  const isGap = item.units === 0;
                   return (
-                    <div
+                    <button
                       key={item.date}
-                      className={`inline-flex items-center gap-1 text-xs rounded-lg border transition ${
-                        active ? 'bg-emerald-700 text-white border-emerald-700 font-semibold' : isGap ? 'bg-amber-50/70 text-slate-700 border-amber-200 hover:bg-amber-50' : 'bg-slate-100 text-slate-800 border-transparent hover:bg-emerald-50 hover:text-emerald-800'
+                      type="button"
+                      onClick={() => setSelectedDayEntry(active ? null : item)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border transition cursor-pointer ${
+                        active
+                          ? 'bg-emerald-700 text-white border-emerald-700 font-semibold'
+                          : 'bg-slate-100 text-slate-800 border-transparent hover:bg-emerald-50 hover:text-emerald-800'
                       }`}
                     >
-                      <button type="button" onClick={() => setSelectedDayEntry(active ? null : item)} className="inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer">
-                        <Calendar className="w-3 h-3 opacity-70" />
-                        <span className="font-medium">{item.date.slice(8)}:</span>
-                        <span className="font-bold">{item.units}u</span>
-                        {isGap && <span className="ml-0.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-100 text-amber-800">Gap</span>}
-                      </button>
-                      {isGap && onDeleteLog && (
-                        <button type="button" onClick={(e) => handleDeleteGapDay(e, item.date)} className="pr-1.5 py-1 text-amber-700 hover:text-rose-600 cursor-pointer" title={`Delete ${item.date} gap`} aria-label={`Delete ${item.date} gap`}>
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
+                      <Calendar className="w-3 h-3 opacity-70" />
+                      <span className="font-medium">{item.date.slice(8)}:</span>
+                      <span className="font-bold">{item.units}u</span>
+                    </button>
                   );
                 })}
               </div>
